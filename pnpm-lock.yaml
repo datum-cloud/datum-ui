@@ -350,7 +350,7 @@ importers:
         specifier: ^4.3.3
         version: 4.3.5
       '@tanstack/react-table':
-        specifier: ^9.1.2
+        specifier: ^9.3.1
         version: 9.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@types/react':
         specifier: ^19.2.18
@@ -541,7 +541,7 @@ importers:
         specifier: ^1.1.1
         version: 1.1.1(react@19.3.1)
       '@tanstack/react-table':
-        specifier: ^9.1.2
+        specifier: ^9.3.1
         version: 9.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-virtual':
         specifier: ^3.14.9
