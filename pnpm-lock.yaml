@@ -511,10 +511,10 @@ importers:
         version: 1.4.0
     devDependencies:
       '@conform-to/react':
-        specifier: ^1.21.0
+        specifier: ^1.21.3
         version: 1.21.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@conform-to/zod':
-        specifier: ^1.21.0
+        specifier: ^1.21.3
         version: 1.21.3(zod@4.6.7)
       '@dnd-kit/core':
         specifier: ^6.3.1
