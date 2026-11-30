@@ -3,7 +3,7 @@ import { cva } from 'class-variance-authority'
 import * as React from 'react'
 import { cn } from '../../../utils/cn'
 import { SpinnerIcon } from '../../icons/spinner.icon'
-import { getIconOnlyClass } from './icon-only'
+import { getIconOnlyClass, getIconSideClass } from './icon-only'
 
 const buttonVariants = cva(
   'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium transition-[color,background-color,border-color,opacity,transform] duration-[var(--duration-fast)] ease-out focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50 active:scale-[0.98] disabled:active:scale-100',
@@ -314,6 +314,11 @@ function Button({
       className={cn(
         buttonVariants({ type, theme, size, block }),
         getIconOnlyClass(size, Boolean(isIconOnly)),
+        !isIconOnly && getIconSideClass(size, {
+          // The loading spinner always renders at the start
+          start: Boolean(loading || (icon && iconPosition === 'left')),
+          end: Boolean(showIcon && iconPosition === 'right'),
+        }),
         className,
       )}
       ref={ref}
