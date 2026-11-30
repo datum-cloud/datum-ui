@@ -95,6 +95,46 @@ describe('button', () => {
     expect(button.className).toContain('px-0')
   })
 
+  it('small icon-only button is squared to w-9 (matches h-9)', () => {
+    const icon = <span data-testid="icon">I</span>
+    render(<Button size="small" icon={icon} />)
+    const button = screen.getByRole('button')
+    expect(button.className).toMatch(/\bh-9\b/)
+    expect(button.className).toMatch(/\bw-9\b/)
+  })
+
+  it('tightens padding on the start side for a left icon', () => {
+    const icon = <span data-testid="icon">I</span>
+    render(<Button icon={icon}>Text</Button>)
+    const button = screen.getByRole('button')
+    expect(button.className).toMatch(/\bps-3\b/)
+    expect(button.className).not.toMatch(/\bpe-3\b/)
+  })
+
+  it('tightens padding on the end side for a right icon', () => {
+    const icon = <span data-testid="icon">I</span>
+    render(<Button size="large" icon={icon} iconPosition="right">Text</Button>)
+    const button = screen.getByRole('button')
+    expect(button.className).toMatch(/\bpe-6\b/)
+    expect(button.className).not.toMatch(/\bps-6\b/)
+  })
+
+  it('tightens the start side while loading, where the spinner renders', () => {
+    const icon = <span data-testid="icon">I</span>
+    render(<Button loading icon={icon} iconPosition="right">Text</Button>)
+    const button = screen.getByRole('button')
+    expect(button.className).toMatch(/\bps-3\b/)
+    expect(button.className).not.toMatch(/\bpe-3\b/)
+  })
+
+  it('leaves padding alone without an icon, and lets className override it', () => {
+    const icon = <span data-testid="icon">I</span>
+    const { rerender } = render(<Button>Text</Button>)
+    expect(screen.getByRole('button').className).not.toMatch(/\bp[se]-/)
+    rerender(<Button icon={icon} className="px-6">Text</Button>)
+    expect(screen.getByRole('button').className).not.toMatch(/\bp[se]-/)
+  })
+
   it('link-size icon-only button is not forced to a fixed width', () => {
     const icon = <span data-testid="icon">I</span>
     render(<Button theme="link" size="link" icon={icon} />)

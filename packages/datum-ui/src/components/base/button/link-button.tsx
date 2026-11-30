@@ -2,7 +2,7 @@ import type { VariantProps } from 'class-variance-authority'
 import * as React from 'react'
 import { cn } from '../../../utils/cn'
 import { buttonVariants } from './button'
-import { getIconOnlyClass } from './icon-only'
+import { getIconOnlyClass, getIconSideClass } from './icon-only'
 
 export interface LinkButtonProps
   extends
@@ -26,7 +26,15 @@ function LinkButton({ ref, className, type, theme, size, block, icon, iconPositi
 
   return (
     <Component
-      className={cn(buttonVariants({ type, theme, size, block }), getIconOnlyClass(size, Boolean(isIconOnly)), className)}
+      className={cn(
+        buttonVariants({ type, theme, size, block }),
+        getIconOnlyClass(size, Boolean(isIconOnly)),
+        !isIconOnly && getIconSideClass(size, {
+          start: Boolean(icon && iconPosition === 'left'),
+          end: Boolean(icon && iconPosition === 'right'),
+        }),
+        className,
+      )}
       ref={ref}
       {...linkProps}
       {...props}
