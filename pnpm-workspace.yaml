@@ -156,7 +156,7 @@ overrides:
   # (>=7.12.0 <8.3.0) is fixed only in 8.3.0, outside nuqs's declared peer range
   # (^5 || ^6 || ^7). Forcing 8.3.0 emits a peer warning and nothing more --
   # strict-peer-dependencies is off and the adapter module is never loaded.
-  "react-router@>=7.0.0 <8.3.0": "8.3.0"
+  "react-router@>=7.0.0 <8.3.0": "8.5.1"
   # GHSA CRITICAL x2 (fixed 2.1.1 and 2.1.2). Dev tree only: @repo/config ->
   # eslint-plugin-format -> oxfmt, which pins tinypool to exactly 2.1.0 and has
   # no 0.35.x release that moves it. 2.1.2 is the closest patched release to the
