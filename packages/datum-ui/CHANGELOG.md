@@ -1,5 +1,11 @@
 # @datum-cloud/datum-ui
 
+## 3.13.2
+
+### Patch Changes
+
+- 8483c5d: `RichTextEditor` no longer throws when its schema is set to null while the editor is mounted. Effects now skip editor instances whose schema was nulled mid-lifecycle instead of running against them.
+
 ## 3.13.1
 
 ### Patch Changes
