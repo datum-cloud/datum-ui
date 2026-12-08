@@ -2,7 +2,13 @@
 
 import type { UIMessage } from 'ai'
 import type { ExtraProps } from 'streamdown'
-import type { AssistantChoiceOption, AssistantChoicesData, AssistantPlanData, ConversationDensity } from '../../types'
+import type {
+  AssistantChoiceOption,
+  AssistantChoicesData,
+  AssistantPlanData,
+  AssistantTurnStatus,
+  ConversationDensity,
+} from '../../types'
 import {
   blockedImageLink,
   activeToolPart as findActiveToolPart,
@@ -23,11 +29,12 @@ import { createContext, Fragment, use } from 'react'
 import { Streamdown } from 'streamdown'
 import { useCopyToClipboard } from '../../../../../hooks/use-copy-to-clipboard'
 import { cn } from '../../../../../utils/cn'
+import { Badge } from '../../../../base/badge'
 import { Tooltip } from '../../../../base/tooltip'
 import { Icon } from '../../../../icons/icon-wrapper'
 import { CopyStateIcon } from '../../../_shared'
 import { useAssistantConfig } from '../../context'
-import { CHOICES_PART_TYPE, PLAN_PART_TYPE } from '../../types'
+import { CHOICES_PART_TYPE, PLAN_PART_TYPE, turnStatusOf } from '../../types'
 import { AssistantChoiceChips } from './choice-chips'
 import { LoadingDots } from './loading-dots'
 import { AssistantPlanCard } from './plan-card'
@@ -120,6 +127,7 @@ export function AssistantMessage({
   const showInitialLoading = shouldShowInitialLoading({ msg, isLastMessage, status })
   const showToolIndicator = shouldShowToolIndicator({ msg, isLastMessage })
   const compact = density === 'compact'
+  const turnStatus = turnStatusOf(msg)
 
   const body = (
     <>
@@ -234,6 +242,8 @@ export function AssistantMessage({
         </div>
       )}
 
+      {!isStreaming && turnStatus !== 'completed' && <TurnStatusMarker status={turnStatus} />}
+
       {!isStreaming
         && hasText
         && (messageActions ? messageActions(msg) : !compact && <MessageActions msg={msg} />)}
@@ -248,6 +258,22 @@ export function AssistantMessage({
       <AssistantAvatar />
       {/* pt-1 centres the first line (20px) on the 28px avatar. */}
       <div className="min-w-0 flex-1 pt-1">{body}</div>
+    </div>
+  )
+}
+
+/**
+ * Says a turn did not finish, under whatever partial answer it kept. Drawn
+ * even when the turn has no text, so a stop before the first word or a
+ * failure with no answer is still visible.
+ */
+function TurnStatusMarker({ status }: { status: Exclude<AssistantTurnStatus, 'completed'> }) {
+  const interrupted = status === 'interrupted'
+  return (
+    <div data-slot="turn-status" data-status={status} className="mt-1.5 flex">
+      <Badge type={interrupted ? 'muted' : 'warning'} theme="light">
+        {interrupted ? 'Stopped' : 'Didn’t finish'}
+      </Badge>
     </div>
   )
 }

@@ -21,16 +21,18 @@ export {
 } from './context'
 
 export { useTurnRail } from './hooks'
-export { CHOICES_PART_TYPE, PLAN_PART_TYPE } from './types'
+export { CHOICES_PART_TYPE, PLAN_PART_TYPE, turnStatusOf } from './types'
 export type {
   AssistantAppliedResource,
   AssistantChoiceIcon,
   AssistantChoiceOption,
   AssistantChoicesData,
   AssistantConfig,
+  AssistantMessageMetadata,
   AssistantPlanData,
   AssistantPlanResource,
   AssistantPlanStatus,
+  AssistantTurnStatus,
   ChatSummary,
   ConversationDensity,
   EffortId,
