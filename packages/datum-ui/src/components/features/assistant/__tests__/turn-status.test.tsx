@@ -1,5 +1,6 @@
 /// <reference types="@testing-library/jest-dom/vitest" />
 import type { UIMessage } from 'ai'
+import { DEFAULT_TOOL_LABEL } from '@datum-cloud/datum-ui-assistant-core'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { AssistantMessage } from '../components/message'
@@ -41,6 +42,29 @@ describe('turn status marker', () => {
   it('marks the turn in compact density too', () => {
     render(<AssistantMessage msg={reply('Partial', { status: 'interrupted' })} isLastMessage status="ready" density="compact" />)
     expect(screen.getByText('Stopped')).toBeInTheDocument()
+  })
+
+  function stoppedInTool(metadata?: unknown): UIMessage {
+    return {
+      id: 'm1',
+      role: 'assistant',
+      parts: [
+        { type: 'text', text: 'Checking your workloads' },
+        { type: 'dynamic-tool', toolName: 'list_workloads', toolCallId: 't1', state: 'input-available', input: {} },
+      ],
+      ...(metadata === undefined ? {} : { metadata }),
+    } as UIMessage
+  }
+
+  it.each(['interrupted', 'failed'] as const)('shows only the badge when a turn %s mid tool call', (status) => {
+    const { container } = render(<AssistantMessage msg={stoppedInTool({ status })} isLastMessage status="ready" />)
+    expect(container.querySelector('[data-slot="turn-status"]')).toHaveAttribute('data-status', status)
+    expect(screen.queryByText(DEFAULT_TOOL_LABEL)).toBeNull()
+  })
+
+  it('keeps the tool progress line on a turn that is still running', () => {
+    render(<AssistantMessage msg={stoppedInTool()} isLastMessage status="streaming" />)
+    expect(screen.getByText(DEFAULT_TOOL_LABEL)).toBeInTheDocument()
   })
 
   it.each([

@@ -125,9 +125,12 @@ export function AssistantMessage({
   const hasText = messageHasText(msg)
   const activeToolPart = findActiveToolPart(msg)
   const showInitialLoading = shouldShowInitialLoading({ msg, isLastMessage, status })
-  const showToolIndicator = shouldShowToolIndicator({ msg, isLastMessage })
   const compact = density === 'compact'
   const turnStatus = turnStatusOf(msg)
+  const showTurnStatus = !isStreaming && turnStatus !== 'completed'
+  // A stopped or failed turn can keep a tool part that never finished; its
+  // badge is the last word, so the "working" line must not stay under it.
+  const showToolIndicator = !showTurnStatus && shouldShowToolIndicator({ msg, isLastMessage })
 
   const body = (
     <>
@@ -242,7 +245,7 @@ export function AssistantMessage({
         </div>
       )}
 
-      {!isStreaming && turnStatus !== 'completed' && <TurnStatusMarker status={turnStatus} />}
+      {showTurnStatus && <TurnStatusMarker status={turnStatus} />}
 
       {!isStreaming
         && hasText
