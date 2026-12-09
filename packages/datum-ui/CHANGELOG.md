@@ -1,5 +1,11 @@
 # @datum-cloud/datum-ui
 
+## 3.14.0
+
+### Minor Changes
+
+- 1cc3d9c: Assistant messages now show a "Stopped" or "Didn’t finish" marker when their `metadata.status` is `interrupted` or `failed`, even on a turn with no text. A message with no status renders as before. `turnStatusOf` and the `AssistantTurnStatus` and `AssistantMessageMetadata` types are exported.
+
 ## 3.13.2
 
 ### Patch Changes
