@@ -1,0 +1,218 @@
+'use client'
+
+import type { MouseEvent, ReactNode } from 'react'
+import type { Activity, ResourceRef } from '../types'
+import type { ActivityResolvedLink } from './types'
+import { createElement } from 'react'
+import { cn } from '../../../../utils/cn'
+import { DateTime } from '../../date-time'
+import { useActivityClock } from '../hooks/use-activity-clock'
+import { actorKind } from '../utils/actor-kind'
+import { compactTime } from '../utils/compact-time'
+import { isSafeHref } from '../utils/href'
+import { interfaceLabel } from '../utils/interface'
+import { resourceTitle } from '../utils/meta'
+import { actorLabel, summarySegments } from '../utils/summary'
+import { useActivityStable } from './context'
+
+/** Names (who, what) carry the sentence; everything else is quiet. */
+const NAME = 'text-foreground font-medium'
+const QUIET = 'text-muted-foreground'
+
+const LINK_CLASS
+  = 'text-foreground pointer-events-auto relative rounded-sm font-medium underline-offset-4 hover:underline focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none'
+
+/** Links inside a clickable row must not also open the row. */
+function stop(event: MouseEvent) {
+  event.stopPropagation()
+}
+
+/**
+ * Renders a resolved link: an anchor (through Root's `linkComponent` when
+ * set), or a button for `{ onClick }`. An unsafe href (`javascript:`,
+ * `data:`, any scheme but http/https) renders as plain text.
+ */
+export function ActivityAnchor({
+  link,
+  className,
+  title,
+  children,
+}: {
+  link: ActivityResolvedLink
+  className?: string
+  title?: string
+  children: ReactNode
+}) {
+  const { linkComponent } = useActivityStable()
+  if (!('href' in link)) {
+    return (
+      <button
+        type="button"
+        title={title}
+        className={cn(LINK_CLASS, 'cursor-pointer text-left', className)}
+        onClick={(event) => {
+          stop(event)
+          link.onClick(event)
+        }}
+      >
+        {children}
+      </button>
+    )
+  }
+  if (!isSafeHref(link.href))
+    return <span className={cn(NAME, className)} title={title}>{children}</span>
+  // A host router's Link gets `to` as well as `href`.
+  return createElement(
+    linkComponent ?? 'a',
+    {
+      href: link.href,
+      ...(linkComponent ? { to: link.href } : {}),
+      target: link.target,
+      rel: link.rel,
+      title,
+      className: cn(LINK_CLASS, className),
+      onClick: (event: MouseEvent<HTMLAnchorElement>) => {
+        stop(event)
+        link.onClick?.(event)
+      },
+    },
+    children,
+  )
+}
+
+/** A resource as "Kind name", linked when `resolveLink` knows where it lives. */
+export function ActivityResourceName({
+  resource,
+  activity,
+  className,
+}: {
+  resource: ResourceRef
+  activity: Activity
+  className?: string
+}) {
+  const { resolveLink } = useActivityStable()
+  const text = resourceTitle(resource)
+  const link = resolveLink?.({ resource, activity })
+  return link
+    ? <ActivityAnchor link={link} className={className}>{text}</ActivityAnchor>
+    : <span className={cn(NAME, className)}>{text}</span>
+}
+
+/**
+ * The summary as a sentence: who and what in medium weight, the verb and
+ * connecting words quiet. A mention's kind ("HTTPProxy" in "HTTPProxy
+ * api-gateway") is a quiet word too; only the name is emphasised. Mentions
+ * become links through `resolveLink`. People are shown by display name
+ * (self-asserted, so always plain text); Datum staff only ever as "Datum
+ * Support".
+ */
+export function ActivitySummaryText({ activity, links = true }: { activity: Activity, links?: boolean }) {
+  const { resolveLink } = useActivityStable()
+  const segments = summarySegments(activity)
+  if (segments.length === 0)
+    return <span className={QUIET}>No summary</span>
+
+  // Automation and service accounts have no User link: when the sentence
+  // opens with the raw actor name, show the actor's label there instead.
+  const rawActor = activity.spec?.actor?.name
+  const label = actorLabel(activity)
+  const leadingName = (text: string): { name: string, rest: string } | undefined => {
+    if (rawActor && text.startsWith(`${rawActor} `))
+      return { name: label, rest: text.slice(rawActor.length) }
+    if (actorKind(activity) === 'staff' && text.startsWith(`${label} `))
+      return { name: label, rest: text.slice(label.length) }
+    return undefined
+  }
+
+  return (
+    <>
+      {segments.map((segment, index) => {
+        const key = `${index}-${segment.text}`
+        if (segment.type === 'text') {
+          const lead = index === 0 ? leadingName(segment.text) : undefined
+          if (lead) {
+            return (
+              <span key={key}>
+                <span className={NAME}>{lead.name}</span>
+                <span className={QUIET}>{lead.rest}</span>
+              </span>
+            )
+          }
+          return <span key={key} className={QUIET}>{segment.text}</span>
+        }
+        // Datum staff: the role as plain text; no link, tooltip or marker.
+        if (segment.staff)
+          return <span key={key} className={NAME} data-slot="activity-staff-mention">{segment.text}</span>
+
+        // "HTTPProxy api-gateway": the kind is a plain word, the name stands out.
+        const kind = segment.link.resource.kind
+        const kindPrefix = !segment.substituted && kind && segment.text.startsWith(`${kind} `) ? `${kind} ` : ''
+        const name = segment.text.slice(kindPrefix.length)
+        const resolved = links ? resolveLink?.({ resource: segment.link.resource, link: segment.link, activity }) : undefined
+        return (
+          <span key={key} data-marker={segment.substituted ? segment.marker : undefined}>
+            {kindPrefix && <span className={QUIET}>{kindPrefix}</span>}
+            {resolved
+              ? <ActivityAnchor link={resolved}>{name}</ActivityAnchor>
+              : <span className={NAME}>{name}</span>}
+          </span>
+        )
+      })}
+    </>
+  )
+}
+
+/**
+ * Compact time: "3m", "2h", "6d", then a short date ("12 Nov") after a
+ * week. The exact local time and UTC are in the tooltip.
+ */
+export function ActivityTime({
+  activity,
+  mode = 'relative',
+  tooltip = true,
+  prefix,
+  className,
+}: {
+  activity: Activity
+  mode?: 'relative' | 'absolute'
+  tooltip?: boolean
+  /** Text before the time, e.g. "· " for the inline form. */
+  prefix?: string
+  className?: string
+}) {
+  // Re-render on the shared 30s clock so relative times stay fresh.
+  const now = useActivityClock()
+  const ts = activity.metadata?.creationTimestamp
+  if (!ts)
+    return null
+  const classes = cn('text-muted-foreground shrink-0 text-xs whitespace-nowrap tabular-nums', className)
+  if (mode === 'absolute') {
+    return <DateTime date={ts} variant="absolute" format="d MMM, HH:mm" tooltip={tooltip ? 'detailed' : false} className={classes} />
+  }
+  const text = compactTime(ts, now)?.text
+  if (!text)
+    return null
+  const time = (
+    <time dateTime={ts} className={cn(classes, tooltip && 'pointer-events-auto relative cursor-default')} data-slot="activity-time">
+      {prefix}
+      {text}
+    </time>
+  )
+  return tooltip ? <DateTime date={ts} tooltip="detailed">{time}</DateTime> : time
+}
+
+/**
+ * "via Terraform", "via CLI": how the change was made, when it wasn't the
+ * console (the default, so not worth saying) or a controller. Client-reported
+ * and unverified; the detail says so.
+ */
+export function ActivityVia({ activity, className }: { activity: Activity, className?: string }) {
+  const iface = activity.spec?.interface
+  if (!iface || iface.type === 'console')
+    return null
+  // Type only ("via CLI"); the client name is in the detail.
+  const text = interfaceLabel({ type: iface.type })
+  if (!text)
+    return null
+  return <span className={cn('text-muted-foreground shrink-0 text-xs whitespace-nowrap', className)} data-slot="activity-via">{text}</span>
+}

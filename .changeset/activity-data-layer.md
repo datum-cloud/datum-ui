@@ -1,0 +1,11 @@
+---
+"@datum-cloud/datum-ui": minor
+---
+
+New `@datum-cloud/datum-ui/activity` entry for Activity API feeds.
+
+Components: `Activity.Root` takes a `client` and a `scope`, runs the feed and holds the view state (filters, time range, grouping, open detail, live; each controllable, so `useActivityUrlState()` spreads straight onto it). Compose a full page with `<Activity.Explorer />`, a panel with `<Activity.Feed density="compact" limit={5} viewAll={{ href }} />`, or a resource header line with `<Activity.Summary />` ("Updated by Alice Nguyen · 3m ago"). The parts include `Toolbar`, `Search`, `Filters` (one Filter menu with Include / Exclude per attribute), `ActiveFilters`, `TimeRange`, `DisplayOptions`, `GroupToggle`, `LiveToggle`, `LiveStatus`, `Feed`, `Item`, `Actor`, `ViewAll`, `Detail`, `DetailContent`, `Changes` and `RawObject`.
+
+The design is quiet: each row is one sentence with the actor and resource in medium weight, a compact time ("3m", "2h", then a date) and no badges. System activity is hidden by default (`DEFAULT_ACTIVITY_FILTERS`), behind a removable "Hide system activity" chip; pass `defaultFilters={{}}` to show it. The feed folds repeated events into "+N similar" and groups by day or by resource. Live arrivals wait behind an "N new" pill while you're scrolled down, and are announced to screen readers. Resource mentions become links through `resolveLink`. Datum staff always show as "Datum Support" with a disclosure. The detail shows field changes as a Before / After table; the raw JSON view is opt-in (`<Activity.Detail rawObject />`) for staff tools.
+
+Data layer: an `ActivityClient` transport interface, `createActivityHttpClient({ baseUrl })` for the aggregated API (scope-aware paths, NDJSON watch), and a headless `useActivityFeed` hook. The hook handles paging, live updates with gap-fill, holding new arrivals behind an "N new" count, and dropping late or out-of-range items. Also included: `useActivityUrlState`, `useActivityFacets`, `useActivityByName`, and pure helpers for CEL filters, client-side matching, summaries, actors, verbs, grouping and time ranges. `@datum-cloud/datum-ui/activity/fixtures` adds sample activities and an in-memory client. No new dependencies.

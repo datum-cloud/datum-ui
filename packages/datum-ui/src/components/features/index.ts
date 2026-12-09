@@ -49,3 +49,5 @@ export * from './transfer'
 //               root `@datum-cloud/datum-ui` import does not pull Loki types or
 //               explorer chrome. Import via `@datum-cloud/datum-ui/logs`.
 //   ./assistant — same idea; import via `@datum-cloud/datum-ui/assistant`.
+//   ./activity — Activity feed components, API client, hooks and helpers. Kept off this
+//               barrel for the same reason; import via `@datum-cloud/datum-ui/activity`.
