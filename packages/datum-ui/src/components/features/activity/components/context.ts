@@ -41,8 +41,8 @@ export function useActivityStable(): ActivityStableContextValue {
   return context
 }
 
-/** Announce that a part (Detail, Filters) is mounted for as long as the caller is. */
-export function useRegisterPart(part: ActivityPart): void {
+/** Announce that a part (Detail, Filters) is mounted for as long as the caller is (and `enabled`). */
+export function useRegisterPart(part: ActivityPart, enabled = true): void {
   const { registerPart } = useActivityStable()
-  useEffect(() => registerPart(part), [registerPart, part])
+  useEffect(() => (enabled ? registerPart(part) : undefined), [registerPart, part, enabled])
 }

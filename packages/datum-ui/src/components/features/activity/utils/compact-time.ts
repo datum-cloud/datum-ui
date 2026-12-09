@@ -45,3 +45,28 @@ export function compactTimeAgo(timestamp: string | Date | undefined, now: number
     return `on ${time.text}`
   return time.text === 'now' ? 'just now' : `${time.text} ago`
 }
+
+/** The time of day in local time, 24-hour ("14:32"): for rows under a day header that gives the date. */
+export function clockTime(timestamp: string | Date | undefined): string | undefined {
+  if (!timestamp)
+    return undefined
+  const date = timestamp instanceof Date ? timestamp : new Date(timestamp)
+  return Number.isNaN(date.getTime()) ? undefined : format(date, 'HH:mm')
+}
+
+/**
+ * The exact moment in local time, with its time zone:
+ * "25 Oct 2026, 18:25:34 GMT+1".
+ */
+export function exactTime(timestamp: string | Date | undefined): string | undefined {
+  if (!timestamp)
+    return undefined
+  const date = timestamp instanceof Date ? timestamp : new Date(timestamp)
+  if (Number.isNaN(date.getTime()))
+    return undefined
+  const zone = new Intl.DateTimeFormat(undefined, { timeZoneName: 'short' })
+    .formatToParts(date)
+    .find(part => part.type === 'timeZoneName')
+    ?.value
+  return [format(date, 'd MMM yyyy, HH:mm:ss'), zone].filter(Boolean).join(' ')
+}

@@ -40,14 +40,24 @@ export type ActivityLinkResolver = (target: ActivityLinkTarget) => ActivityResol
 /** A value, or a function of the current value (like `setState`). */
 export type ActivityFiltersChange = ActivityFilters | ((current: ActivityFilters) => ActivityFilters)
 
-/** Toolbar filter controls. */
+/**
+ * What a reader can filter by. `verb`, `kind`, `actor` and `interface` are
+ * fields of the Filter button; `changeSource` is the "Show system activity"
+ * switch in the toolbar's display options.
+ */
 export type ActivityFilterControl = 'changeSource' | 'verb' | 'kind' | 'actor' | 'interface'
 
 /** Row density: `comfortable` for pages, `compact` for panels and narrow columns. */
 export type ActivityDensity = 'comfortable' | 'compact'
 
-/** Row timestamp style, or false to hide it. */
-export type ActivityTimestampMode = 'relative' | 'absolute' | false
+/**
+ * Row timestamp style, or false to hide it: `relative` ("3m", then a short
+ * date), `clock` (the time of day, "14:32") or `absolute` ("9 Dec, 14:32").
+ */
+export type ActivityTimestampMode = 'relative' | 'absolute' | 'clock' | false
+
+/** Where a row's detail opens: in place beneath the row, or in the `Activity.Detail` sheet. */
+export type ActivityDetailMode = 'inline' | 'sheet'
 
 /** Where the open detail stands: nothing open, shown, being looked up, or gone. */
 export type ActivitySelectedStatus = 'idle' | 'ready' | 'loading' | 'not-found'

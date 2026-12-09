@@ -1,34 +1,25 @@
 import { describe, expect, it } from 'vitest'
-import { STAFF_DISPLAY_NAME } from '../utils/actor-kind'
+import { actorKind, actorTypeLabel } from '../utils/actor-kind'
 import { isSafeHref } from '../utils/href'
 import { ownValue } from '../utils/own'
-import { actorDisplayNames, actorLabel, actorSecondary, summaryDisplayText, summarySegments } from '../utils/summary'
-import { leakyStaffActivity } from './helpers'
+import { actorDisplayNames, actorLabel, actorSecondary, summaryDisplayText } from '../utils/summary'
+import { legacyStaffActivity } from './helpers'
 
-describe('staff anonymity', () => {
-  it('labels staff "Datum Support" whatever the actor name says', () => {
-    const a = leakyStaffActivity()
-    expect(actorLabel(a)).toBe(STAFF_DISPLAY_NAME)
-    expect(actorSecondary(a)).toBeUndefined()
+describe('a leftover staff actor type', () => {
+  it('is a person like any other, under the name the record carries', () => {
+    const a = legacyStaffActivity()
+    expect(actorKind(a)).toBe('person')
+    expect(actorTypeLabel(a)).toBe('User')
+    expect(actorLabel(a)).toBe('Jane Staff')
+    expect(actorSecondary(a)).toBe('jane@datum.net')
+    expect(summaryDisplayText(a)).toBe('Jane Staff updated HTTPProxy api for Bob')
+    expect(actorDisplayNames([a])).toEqual({ 'jane@datum.net': 'Jane Staff' })
   })
 
-  it('renders the staff actor\'s mention as plain "Datum Support", other people as usual', () => {
-    const segments = summarySegments(leakyStaffActivity())
-    const links = segments.filter(s => s.type === 'link')
-    expect(links[0]).toMatchObject({ text: STAFF_DISPLAY_NAME, marker: STAFF_DISPLAY_NAME, staff: true, substituted: false })
-    expect(links[2]).toMatchObject({ text: 'Bob', marker: 'bob@acme.dev' })
-    expect(JSON.stringify(segments.map(s => [s.text, s.type === 'link' ? s.marker : '']))).not.toMatch(/jane/i)
-    expect(summaryDisplayText(leakyStaffActivity())).toBe('Datum Support updated HTTPProxy api for Bob')
-  })
-
-  it('redacts the staff identity from plain summary text too', () => {
-    const a = leakyStaffActivity()
+  it('keeps the summary as written when nothing links the names', () => {
+    const a = legacyStaffActivity()
     a.spec.links = []
-    expect(summaryDisplayText(a)).toBe('Datum Support updated HTTPProxy api for bob@acme.dev')
-  })
-
-  it('never maps a staff name to a person\'s display name', () => {
-    expect(actorDisplayNames([leakyStaffActivity()])).toEqual({ 'jane@datum.net': STAFF_DISPLAY_NAME })
+    expect(summaryDisplayText(a)).toBe('jane@datum.net updated HTTPProxy api for bob@acme.dev')
   })
 })
 

@@ -60,7 +60,9 @@ export function ActivitySearch({
             clear()
           }
         }}
-        containerClassName="h-9 bg-transparent"
+        // Compact, like the buttons beside it: 28px tall, with the icon and
+        // the clear button inset to match.
+        containerClassName="h-7 bg-transparent [&>div:first-child]:pl-2.5 [&>div:last-child]:pr-1"
         className="text-foreground placeholder:text-muted-foreground h-full bg-transparent text-xs placeholder:text-xs md:text-xs [&::-webkit-search-cancel-button]:hidden"
         leading={<Icon icon={Search} size={14} className="text-muted-foreground" aria-hidden />}
         trailing={value
@@ -91,7 +93,7 @@ export function ActivityGroupToggle({ className }: { className?: string }) {
       aria-pressed={groupByResource}
       onClick={() => setGroupByResource(!groupByResource)}
       className={cn(
-        'text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs whitespace-nowrap transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:outline-none',
+        'text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs whitespace-nowrap transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:outline-none',
         groupByResource && 'text-foreground',
         className,
       )}
@@ -103,40 +105,65 @@ export function ActivityGroupToggle({ className }: { className?: string }) {
   )
 }
 
-/** The display options menu (an icon button): for now, "Group by resource". */
-export function ActivityDisplayOptions({ className }: { className?: string }) {
-  const { groupByResource, setGroupByResource } = useActivity()
+export interface ActivityDisplayOptionsProps {
+  /**
+   * Offer "Show system activity". Default true; it is always left out when
+   * the change source is locked.
+   */
+  systemActivity?: boolean
+  className?: string
+}
+
+/**
+ * The display options menu (an icon button): "Group by resource" and "Show
+ * system activity". The second is the other side of the default "Hide system
+ * activity" filter: on shows every change, off only those made by people.
+ */
+export function ActivityDisplayOptions({ systemActivity = true, className }: ActivityDisplayOptionsProps) {
+  const { groupByResource, setGroupByResource, filters, setFilters, lockedFilters } = useActivity()
+  const offerSystem = systemActivity && lockedFilters?.changeSource === undefined
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
           type="secondary"
           theme="borderless"
-          size="icon"
+          size="xs"
           aria-label="Display options"
           className={cn('text-muted-foreground hover:text-foreground', className)}
+          icon={<Icon icon={SlidersHorizontal} size={14} aria-hidden />}
           data-slot="activity-display-options"
-        >
-          <Icon icon={SlidersHorizontal} size={16} aria-hidden />
-        </Button>
+        />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuCheckboxItem checked={groupByResource} onCheckedChange={checked => setGroupByResource(checked === true)}>
           Group by resource
         </DropdownMenuCheckboxItem>
+        {offerSystem && (
+          <DropdownMenuCheckboxItem
+            checked={filters.changeSource !== 'human'}
+            onCheckedChange={checked => setFilters(current => ({ ...current, changeSource: checked === true ? 'all' : 'human' }))}
+          >
+            Show system activity
+          </DropdownMenuCheckboxItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )
 }
 
 export interface ActivityToolbarProps {
-  /** Attributes the Filter menu offers (see `Activity.Filters`). */
+  /**
+   * Attributes the Filter button offers (see `Activity.Filters`). Leaving
+   * out `changeSource` also drops "Show system activity" from the display
+   * options.
+   */
   controls?: readonly ActivityFilterControl[]
   /** Default true. */
   search?: boolean
   /** Default true. */
   timeRange?: boolean
-  /** The display options menu ("Group by resource"). Default true. */
+  /** The display options menu ("Group by resource", "Show system activity"). Default true. */
   displayOptions?: boolean
   /** The live indicator. Default true. */
   liveToggle?: boolean
@@ -148,7 +175,7 @@ export interface ActivityToolbarProps {
 /**
  * One row, then chips only while something is filtered:
  *
- *   [search] [Filter]                         ● Live   [Last 7 days ▾]  [⚙]
+ *   [search] [Filter 2 ×]                     ● Live   [Last 7 days ▾]  [⚙]
  *   Actor Alice ×   Hide system activity ×   Clear filters
  */
 export function ActivityToolbar({
@@ -170,7 +197,7 @@ export function ActivityToolbar({
           <div className="ml-auto flex items-center gap-1">
             {liveToggle && <ActivityLiveToggle />}
             {timeRange && <ActivityTimeRange />}
-            {displayOptions && <ActivityDisplayOptions />}
+            {displayOptions && <ActivityDisplayOptions systemActivity={!controls || controls.includes('changeSource')} />}
           </div>
         )}
       </div>

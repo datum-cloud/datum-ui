@@ -6,27 +6,113 @@ import { cn } from '../../../../utils/cn'
 import { Button } from '../../../base/button'
 import { Skeleton } from '../../../base/skeleton'
 import { isActivityForbidden } from '../client/errors'
+import { ACTIVITY_SKELETON_DELAY_MS, useElapsed } from '../hooks/use-elapsed'
 
-const WIDTHS = ['62%', '44%', '56%', '38%', '50%']
+/** A static block under reduced motion; a slow pulse otherwise. */
+const BLOCK = 'rounded-sm motion-reduce:animate-none'
 
-/** Placeholder rows shaped like real ones: a mark, one line, a short time. */
-export function ActivitySkeleton({ rows = 5, density = 'comfortable' }: { rows?: number, density?: ActivityDensity }) {
-  const compact = density === 'compact'
+const WIDTHS = ['62%', '44%', '56%', '38%', '50%', '47%', '58%']
+const widthAt = (index: number) => WIDTHS[index % WIDTHS.length]
+
+/** A comfortable row: the 28px mark column, one line, the time at the right. */
+function SkeletonRow({ index, mark = true }: { index: number, mark?: boolean }) {
   return (
-    <div data-slot="activity-skeleton" className="flex flex-col" role="status" aria-label="Loading activity">
-      {Array.from({ length: rows }, (_, index) => (
-        <div
-          key={index}
-          aria-hidden
-          className={cn('flex items-center', compact ? 'gap-2.5 px-2 py-1.5' : 'gap-3 px-3 py-2')}
-        >
-          <Skeleton className={cn('shrink-0 rounded-full', compact ? 'size-4' : 'size-5')} />
-          <div className="flex h-5 min-w-0 flex-1 items-center">
-            <Skeleton className="h-3 rounded-sm" style={{ width: WIDTHS[index % WIDTHS.length] }} />
-          </div>
-          {!compact && <Skeleton className="h-3 w-6 shrink-0 rounded-sm" />}
-        </div>
-      ))}
+    <div className="flex items-start gap-3 px-3 py-1.5">
+      {mark ? <Skeleton className={cn(BLOCK, 'size-7 shrink-0 rounded-full')} /> : <span className="w-7 shrink-0" />}
+      <div className="flex h-7 min-w-0 flex-1 items-center">
+        <Skeleton className={cn(BLOCK, 'h-3')} style={{ width: widthAt(index) }} />
+      </div>
+      {/* Where the time sits, clear of the chevron and the row menu. */}
+      <div className="flex h-7 shrink-0 items-center pr-11 pl-2">
+        <Skeleton className={cn(BLOCK, 'h-3 w-8')} />
+      </div>
+    </div>
+  )
+}
+
+export interface ActivitySkeletonProps {
+  /** Rows to draw. Default: a screenful for a page, 5 for a compact panel. Pass a feed's `limit` so a card keeps its height. */
+  rows?: number
+  density?: ActivityDensity
+  /** Draw a day header above the rows (comfortable). Default true. */
+  dayHeader?: boolean
+  /** Draw one of the groups as a thread: a header, then indented lines on a rail (comfortable). Default true. */
+  thread?: boolean
+  /** Milliseconds before anything shows. The space is held meanwhile. Default `ACTIVITY_SKELETON_DELAY_MS`. */
+  delay?: number
+  className?: string
+}
+
+/**
+ * Placeholders shaped like the feed they stand in for, so nothing moves when
+ * the rows arrive: a day header, rows with a mark, a line and a time, and one
+ * thread. Compact feeds get compact rows. Nothing is drawn for the first
+ * moments (`delay`), which keeps a fast response from flashing; the space is
+ * reserved from the start. The blocks are hidden from assistive technology,
+ * which hears "Loading activity" instead.
+ */
+export function ActivitySkeleton({
+  rows,
+  density = 'comfortable',
+  dayHeader = true,
+  thread = true,
+  delay = ACTIVITY_SKELETON_DELAY_MS,
+  className,
+}: ActivitySkeletonProps) {
+  const compact = density === 'compact'
+  const visible = useElapsed(delay)
+  const count = Math.max(1, rows ?? (compact ? 5 : 8))
+  // A thread needs room for its header and a couple of rows beside ordinary ones.
+  const threaded = !compact && thread && count >= 6
+  const threadRows = threaded ? 3 : 0
+  const before = threaded ? 2 : count
+  const after = threaded ? count - before - 1 - threadRows : 0
+
+  return (
+    <div data-slot="activity-skeleton" data-state={visible ? 'visible' : 'pending'} className={className}>
+      <span role="status" className="sr-only">{visible ? 'Loading activity' : ''}</span>
+      <div
+        aria-hidden
+        className={cn('flex flex-col', visible ? 'animate-in fade-in-0 duration-200 ease-out motion-reduce:animate-none' : 'invisible')}
+      >
+        {compact
+          ? Array.from({ length: count }, (_, index) => (
+              <div key={index} className="flex items-center gap-2.5 px-2 py-1.5" data-slot="activity-skeleton-row">
+                <Skeleton className={cn(BLOCK, 'size-4 shrink-0 rounded-full')} />
+                <div className="flex h-5 min-w-0 flex-1 items-center gap-2">
+                  <Skeleton className={cn(BLOCK, 'h-3')} style={{ width: widthAt(index) }} />
+                  <Skeleton className={cn(BLOCK, 'h-3 w-5 shrink-0')} />
+                </div>
+              </div>
+            ))
+          : (
+              <>
+                {dayHeader && (
+                  <div className="flex h-9 items-center px-3" data-slot="activity-skeleton-header">
+                    <Skeleton className={cn(BLOCK, 'h-3 w-14')} />
+                  </div>
+                )}
+                {Array.from({ length: before }, (_, index) => (
+                  <div key={`a${index}`} data-slot="activity-skeleton-row"><SkeletonRow index={index} /></div>
+                ))}
+                {threaded && (
+                  <div className="relative" data-slot="activity-skeleton-thread">
+                    <div className="flex items-start gap-3 px-3 py-1.5">
+                      <Skeleton className={cn(BLOCK, 'size-7 shrink-0 rounded-full')} />
+                      <div className="flex h-7 items-center"><Skeleton className={cn(BLOCK, 'h-3 w-32')} /></div>
+                    </div>
+                    <span className="bg-border absolute top-[2.375rem] bottom-1.5 left-[calc(0.75rem+13.5px)] w-px" />
+                    {Array.from({ length: threadRows }, (_, index) => (
+                      <div key={index} data-slot="activity-skeleton-row"><SkeletonRow index={index + 3} mark={false} /></div>
+                    ))}
+                  </div>
+                )}
+                {Array.from({ length: after }, (_, index) => (
+                  <div key={`b${index}`} data-slot="activity-skeleton-row"><SkeletonRow index={index + 5} /></div>
+                ))}
+              </>
+            )}
+      </div>
     </div>
   )
 }

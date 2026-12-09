@@ -1,16 +1,13 @@
 'use client'
 
-import type { KeyboardEvent } from 'react'
-import type { ActivityClient, ActivityFacetField, ActivityFacetValue, ActivityFilters } from '../types'
+import type { EnumFilterField, FilterOption, FilterRule, FilterRuleSet } from '../../filter-builder'
+import type { ActivityClient, ActivityFacetField, ActivityFacetValue } from '../types'
 import type { ActivityFilterControl } from './types'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, ListFilter, X } from 'lucide-react'
+import { ChevronDown, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { cn } from '../../../../utils/cn'
 import { Button } from '../../../base/button'
-import { Checkbox } from '../../../base/checkbox'
-import { Input } from '../../../base/input'
-import { Popover, PopoverContent, PopoverTrigger } from '../../../base/popover'
 import { Icon } from '../../../icons/icon-wrapper'
 import { useChipMotion } from '../../_shared'
 import {
@@ -20,8 +17,14 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '../../dropdown'
+import { FilterBuilder } from '../../filter-builder'
 import { useActivityFacets } from '../hooks/use-activity-facets'
-import { STAFF_DISPLAY_NAME } from '../utils/actor-kind'
+import {
+  activityFiltersToRules,
+  activitySelectionKey,
+  applyActivityRules,
+  syncActivityRules,
+} from '../utils/filter-rules'
 import { ACTIVITY_FACET_FIELDS, ACTIVITY_FACET_PATHS, compactActivityExclusions } from '../utils/filters'
 import { interfaceName } from '../utils/interface'
 import { ownValue } from '../utils/own'
@@ -35,15 +38,6 @@ const NO_CLIENT: ActivityClient = { list: () => Promise.resolve({ items: [] }) }
 
 const ALL_CONTROLS: readonly ActivityFilterControl[] = ['verb', 'kind', 'actor', 'interface', 'changeSource']
 
-/** Control → the filter key that, when locked, hides it. */
-const CONTROL_LOCK: Record<ActivityFilterControl, keyof ActivityFilters> = {
-  changeSource: 'changeSource',
-  verb: 'verbs',
-  kind: 'kinds',
-  actor: 'actors',
-  interface: 'interfaces',
-}
-
 const FIELD_LABELS: Record<ActivityFacetField, string> = {
   verbs: 'Action',
   kinds: 'Resource type',
@@ -52,221 +46,61 @@ const FIELD_LABELS: Record<ActivityFacetField, string> = {
   interfaces: 'Interface',
 }
 
-const VERB_OPTIONS = FILTERABLE_VERBS.map(verb => ({ value: verb, label: VERB_LABELS[verb] }))
-
-const MODE_OPTIONS: { value: 'include' | 'exclude', label: string }[] = [
-  { value: 'include', label: 'Include' },
-  { value: 'exclude', label: 'Exclude' },
-]
-
-interface FacetOption {
-  value: string
-  label: string
-  /** Muted secondary text, e.g. the email behind a display name. */
-  hint?: string
-  count?: number
-}
-
-// --- building blocks -------------------------------------------------------------
-
-/** A neutral track with the active segment raised; buttons with `aria-pressed`. */
-function SegmentedControl<T extends string>({
-  label,
-  options,
-  value,
-  onChange,
-}: {
-  /** Accessible group name. */
-  label: string
-  options: { value: T, label: string }[]
-  value: T
-  onChange: (value: T) => void
-}) {
-  return (
-    <div
-      role="group"
-      aria-label={label}
-      data-slot="activity-segmented"
-      className="bg-muted inline-flex h-7 w-full shrink-0 items-center rounded-md p-0.5"
-    >
-      {options.map((option) => {
-        const active = option.value === value
-        return (
-          <button
-            key={option.value}
-            type="button"
-            aria-pressed={active}
-            onClick={() => onChange(option.value)}
-            className={cn(
-              'focus-visible:ring-ring h-full flex-1 cursor-pointer rounded-sm px-3 text-xs transition-[color,background-color,box-shadow] duration-150 ease-out focus-visible:ring-2 focus-visible:outline-none',
-              active ? 'bg-background text-foreground font-medium shadow-xs' : 'text-foreground/70 hover:text-foreground',
-            )}
-          >
-            {option.label}
-          </button>
-        )
-      })}
-    </div>
-  )
-}
-
 /**
- * The values of one attribute: Include / Exclude modes, a search box for
- * long lists, a checkbox per value with its count, and arrow-key movement.
+ * The controls that are a field of the Filter button, and the filter each
+ * edits. (`changeSource` is not one: it is the "Show system activity" switch
+ * in the display options. Resource names have no list to pick from; rows
+ * filter by them with "Only this" / "Exclude".)
  */
-function FacetPanel({
-  label,
-  options,
-  value,
-  excluded,
-  onChange,
-  loading,
-  emptyText = 'No options',
-}: {
-  label: string
-  options: FacetOption[]
-  value: readonly string[]
-  excluded: readonly string[]
-  onChange: (include: string[], exclude: string[]) => void
-  loading?: boolean
-  emptyText?: string
-}) {
-  const [query, setQuery] = useState('')
-  const [mode, setMode] = useState<'include' | 'exclude'>(value.length === 0 && excluded.length > 0 ? 'exclude' : 'include')
-  const listRef = useRef<HTMLUListElement>(null)
-  const included = new Set(value)
-  const excludedSet = new Set(excluded)
-
-  // A picked value stays listed even when the options no longer have it, so
-  // it can always be unticked.
-  const known = new Set(options.map(o => o.value))
-  const all: FacetOption[] = [
-    ...options,
-    ...[...value, ...excluded].filter(v => !known.has(v)).map(v => ({ value: v, label: v })),
-  ]
-  const q = query.trim().toLowerCase()
-  const visible = q
-    ? all.filter(o => o.label.toLowerCase().includes(q) || o.hint?.toLowerCase().includes(q))
-    : all
-
-  const toggle = (v: string) => {
-    if (mode === 'include') {
-      onChange(included.has(v) ? value.filter(x => x !== v) : [...value, v], excluded.filter(x => x !== v))
-    }
-    else {
-      onChange(value.filter(x => x !== v), excludedSet.has(v) ? excluded.filter(x => x !== v) : [...excluded, v])
-    }
-  }
-
-  const focusOption = (delta: number | 'first') => {
-    const boxes = [...(listRef.current?.querySelectorAll<HTMLElement>('[role=checkbox]') ?? [])]
-    if (boxes.length === 0)
-      return
-    const index = boxes.indexOf(document.activeElement as HTMLElement)
-    const next = delta === 'first' ? 0 : Math.max(0, Math.min(boxes.length - 1, (index < 0 ? -1 : index) + delta))
-    boxes[next]?.focus()
-  }
-  const onListKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key === 'ArrowDown') {
-      event.preventDefault()
-      focusOption(1)
-    }
-    else if (event.key === 'ArrowUp') {
-      event.preventDefault()
-      focusOption(-1)
-    }
-    else if (event.key === 'Home') {
-      event.preventDefault()
-      focusOption('first')
-    }
-  }
-  const checked = (v: string) => (mode === 'include' ? included.has(v) : excludedSet.has(v))
-
-  return (
-    <div data-slot="activity-facet-panel">
-      <div className="p-1">
-        <SegmentedControl label={`${label} filter mode`} options={MODE_OPTIONS} value={mode} onChange={setMode} />
-      </div>
-      {all.length > 7 && (
-        <div className="p-1">
-          <Input
-            className="h-8 text-xs"
-            placeholder={`Find ${label.toLowerCase()}`}
-            aria-label={`Find ${label.toLowerCase()}`}
-            value={query}
-            onChange={event => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'ArrowDown') {
-                event.preventDefault()
-                focusOption('first')
-              }
-            }}
-          />
-        </div>
-      )}
-      <ul ref={listRef} className="flex max-h-64 flex-col overflow-y-auto" aria-label={label} onKeyDown={onListKeyDown}>
-        {loading && all.length === 0 && <li className="text-muted-foreground px-2 py-1.5 text-xs">Loading…</li>}
-        {!loading && visible.length === 0 && <li className="text-muted-foreground px-2 py-1.5 text-xs">{emptyText}</li>}
-        {visible.map(option => (
-          <li key={option.value}>
-            <label className="hover:bg-foreground/[0.04] flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm">
-              <Checkbox
-                aria-label={mode === 'exclude' ? `Exclude ${option.label}` : option.label}
-                checked={checked(option.value)}
-                onCheckedChange={() => toggle(option.value)}
-              />
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className={cn('truncate', excludedSet.has(option.value) && 'line-through')}>{option.label}</span>
-                {option.hint && <span className="text-muted-foreground truncate text-xs">{option.hint}</span>}
-              </span>
-              {option.count !== undefined && (
-                <span className="text-muted-foreground text-xs tabular-nums">{option.count}</span>
-              )}
-            </label>
-          </li>
-        ))}
-      </ul>
-      {(value.length > 0 || excluded.length > 0) && (
-        <div className="mt-1 border-t p-1">
-          <Button type="secondary" theme="borderless" size="xs" block onClick={() => onChange([], [])}>
-            Clear
-            {' '}
-            {label.toLowerCase()}
-          </Button>
-        </div>
-      )}
-    </div>
-  )
+const CONTROL_FIELD: Partial<Record<ActivityFilterControl, ActivityFacetField>> = {
+  verb: 'verbs',
+  kind: 'kinds',
+  actor: 'actors',
+  interface: 'interfaces',
 }
+
+/** Shown in a field's value list when the range has nothing to offer. */
+const EMPTY_HINT: Partial<Record<ActivityFacetField, string>> = {
+  kinds: 'No resource types in this range',
+  actors: 'No actors in this range',
+  interfaces: 'No interfaces in this range',
+}
+
+const VERB_OPTIONS: FilterOption[] = FILTERABLE_VERBS.map(verb => ({ value: verb, label: VERB_LABELS[verb] }))
+
+const BUILDER_LABELS = {
+  // The option list is the facets, so "searching" here means they are loading.
+  searching: 'Loading…',
+  // The × beside Filter removes its rows only; "Clear filters" after the
+  // chips removes everything, so the two need different names.
+  clearFilters: 'Clear filter rules',
+}
+
+/** `ActivityFilters` joins everything with AND. */
+const AND_ONLY = ['and'] as const
 
 function toOptions(
   values: readonly ActivityFacetValue[] | undefined,
   label: (v: string) => string = v => v,
-  hint?: (v: string) => string | undefined,
-): FacetOption[] {
+  description?: (v: string) => string | undefined,
+): FilterOption[] {
   return (values ?? [])
     .filter(v => v.value)
-    .map(v => ({ value: v.value, label: label(v.value), hint: hint?.(v.value), count: v.count }))
+    .map(v => ({ value: v.value, label: label(v.value), description: description?.(v.value), count: v.count }))
 }
 
-/** "Datum Support" for staff, a known display name, or the short actor name. */
+/** A known display name, or the short form of the actor name. */
 function actorOptionLabel(value: string, actorNames: Readonly<Record<string, string>>): string {
-  if (value === STAFF_DISPLAY_NAME)
-    return STAFF_DISPLAY_NAME
   return ownValue(actorNames, value) ?? shortActorName(value)
 }
 
 /**
- * Actor options with display names and, for people, the email as a hint.
- * Datum staff appear only as one "Datum Support" option, never by identity:
- * names known to belong to staff (mapped to the role in `actorNames`) are
- * left out unless they are the role name itself.
+ * Actor options: the value is the full actor name; the label is a person's
+ * display name or a controller's short name, with the full name (the email,
+ * `compute.datumapis.com/instance-controller`) beneath whenever they differ.
  */
-function actorFacetOptions(values: readonly ActivityFacetValue[] | undefined, actorNames: Readonly<Record<string, string>>): FacetOption[] {
-  return toOptions(values, v => actorOptionLabel(v, actorNames), (v) => {
-    const name = ownValue(actorNames, v)
-    return name && name !== STAFF_DISPLAY_NAME ? v : undefined
-  }).filter(o => o.value === STAFF_DISPLAY_NAME || ownValue(actorNames, o.value) !== STAFF_DISPLAY_NAME)
+function actorFacetOptions(values: readonly ActivityFacetValue[] | undefined, actorNames: Readonly<Record<string, string>>): FilterOption[] {
+  return toOptions(values, v => actorOptionLabel(v, actorNames), v => (actorOptionLabel(v, actorNames) === v ? undefined : v))
 }
 
 /** Distinct values with counts from loaded activities, when the client has no facets. */
@@ -281,62 +115,70 @@ function countValues(values: readonly (string | undefined)[]): ActivityFacetValu
 
 // --- public parts ------------------------------------------------------------------
 
-/** Attribute controls, in menu order; `changeSource` is the "Hide system activity" switch. */
-const ATTRIBUTES: Partial<Record<ActivityFilterControl, { field: ActivityFacetField, label: string, empty?: string }>> = {
-  verb: { field: 'verbs', label: 'Action' },
-  kind: { field: 'kinds', label: 'Resource type', empty: 'No resource types in this range' },
-  actor: { field: 'actors', label: 'Actor', empty: 'No actors in this range' },
-  interface: { field: 'interfaces', label: 'Interface', empty: 'No interfaces in this range' },
-}
-
-const MENU_ITEM
-  = 'hover:bg-foreground/[0.04] focus-visible:bg-foreground/[0.04] flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none'
-
 export interface ActivityFiltersProps {
   /**
-   * Which attributes the menu offers, in order. `changeSource` is the "Hide
-   * system activity" switch. Controls for locked filters are hidden.
-   * Default: action, resource type, actor, interface, change source.
+   * Which attributes the Filter button offers, in order. Attributes with a
+   * locked filter are left out. Default: action, resource type, actor,
+   * interface. (`changeSource` is not a filter field: in a `Toolbar` it
+   * decides whether the display options offer "Show system activity".)
    */
   controls?: readonly ActivityFilterControl[]
   className?: string
 }
 
 /**
- * One "Filter" button. Its menu lists the attributes (Action, Resource
- * type, Actor, Interface); picking one shows its values, each with Include
- * or Exclude, and "Hide system activity" sits beneath them. Options come
- * from `client.facets` for the feed's fixed scope and range, or from the
- * loaded activities when the client has none. Mounting it also turns on the
- * rows' "Only this" / "Exclude" menus.
+ * The "Filter" button: rows reading `Where [Actor] [is any of] [Alice, Ben]`,
+ * all joined by "and". Fields are Action, Resource type, Actor and Interface;
+ * each offers "is any of" and "is none of" over a searchable list of values
+ * with counts. The values come from `client.facets` for the feed's fixed
+ * scope and range, or from the loaded activities when the client has none.
+ *
+ * The rows are a view over Root's `filters`: an "is any of" row is that
+ * field's list (`filters.kinds`), an "is none of" row its exclusions
+ * (`filters.exclude.kinds`). Mounting it also turns on the rows' "Only this"
+ * / "Exclude" menus.
  */
 export function ActivityFilterControls({ controls = ALL_CONTROLS, className }: ActivityFiltersProps) {
   useRegisterPart('filters')
   const { client, scope, resource, extra, lockedFilters, timeRange, filters, setFilters, feed, actorNames } = useActivity()
   const [open, setOpen] = useState(false)
-  const [attribute, setAttribute] = useState<ActivityFilterControl | null>(null)
-  const shown = controls.filter(c => lockedFilters?.[CONTROL_LOCK[c]] === undefined)
-  const wants = (c: ActivityFilterControl) => shown.includes(c)
+  // The finished rows while the editor is open. They can hold what the
+  // filters can't: two rows on the same field and operator. (Unfinished rows
+  // are the builder's own state.)
+  const [draft, setDraft] = useState<FilterRule[]>([])
 
-  const fields = [
-    ...(wants('kind') ? [ACTIVITY_FACET_PATHS.kind] : []),
-    ...(wants('actor') ? [ACTIVITY_FACET_PATHS.actor] : []),
-  ]
+  const wants = (control: ActivityFilterControl) => {
+    const field = CONTROL_FIELD[control]
+    return field !== undefined && controls.includes(control) && lockedFilters?.[field] === undefined
+  }
+  const wantsKind = wants('kind')
+  const wantsActor = wants('actor')
+  const wantsInterface = wants('interface')
+
   const facetClient = client ?? NO_CLIENT
-  const facets = useActivityFacets({ client: facetClient, scope, fields, resource, lockedFilters, extra, timeRange, enabled: !!client?.facets })
+  const hasServerFacets = !!client?.facets
+  const facets = useActivityFacets({
+    client: facetClient,
+    scope,
+    fields: [...(wantsKind ? [ACTIVITY_FACET_PATHS.kind] : []), ...(wantsActor ? [ACTIVITY_FACET_PATHS.actor] : [])],
+    resource,
+    lockedFilters,
+    extra,
+    timeRange,
+    enabled: hasServerFacets,
+  })
   // `spec.interface.type` is newer than some deployed backends: ask for it on
   // its own and hide the Interface filter if the server rejects it.
   const interfaceFacet = useActivityFacets({
     client: facetClient,
     scope,
-    fields: wants('interface') ? [ACTIVITY_FACET_PATHS.interface] : [],
+    fields: wantsInterface ? [ACTIVITY_FACET_PATHS.interface] : [],
     resource,
     lockedFilters,
     extra,
     timeRange,
-    enabled: !!client?.facets,
+    enabled: hasServerFacets,
   })
-  const hasServerFacets = !!client?.facets
 
   const derived = useMemo(() => hasServerFacets
     ? undefined
@@ -349,102 +191,92 @@ export function ActivityFilterControls({ controls = ALL_CONTROLS, className }: A
     () => derived ?? { ...facets.facets, ...interfaceFacet.facets },
     [derived, facets.facets, interfaceFacet.facets],
   )
-  const options = useMemo<Record<ActivityFacetField, FacetOption[]>>(() => ({
-    verbs: VERB_OPTIONS,
-    kinds: toOptions(values[ACTIVITY_FACET_PATHS.kind]),
-    actors: actorFacetOptions(values[ACTIVITY_FACET_PATHS.actor], actorNames),
-    interfaces: toOptions(values[ACTIVITY_FACET_PATHS.interface], interfaceName),
-    names: [],
-  }), [values, actorNames])
 
-  const setFacet = (field: ActivityFacetField, include: string[], exclude: string[]) =>
-    setFilters(current => ({
-      ...current,
-      [field]: include.length ? include : undefined,
-      exclude: compactActivityExclusions({ ...current.exclude, [field]: exclude }),
-    }))
-
-  const attributes = shown
-    .filter(c => c !== 'changeSource' && !(c === 'interface' && interfaceFacet.error))
-    .map(c => ({ control: c, ...ATTRIBUTES[c]! }))
-  const picked = (field: ActivityFacetField) => (filters[field]?.length ?? 0) + (filters.exclude?.[field]?.length ?? 0)
-  const hidingSystem = filters.changeSource === 'human'
-  const current = attribute ? ATTRIBUTES[attribute] : undefined
+  // The fields on offer, in `controls` order, as a string so the memos below
+  // don't rerun for a `controls` array written inline.
+  const offered = controls
+    .filter(wants)
+    .filter(control => !(control === 'interface' && interfaceFacet.error))
+    .map(control => CONTROL_FIELD[control]!)
+    .join(',')
+  const fieldIds = useMemo(() => (offered ? offered.split(',') as ActivityFacetField[] : []), [offered])
   const loading = facets.isLoading || interfaceFacet.isLoading
+  const fields = useMemo(() => {
+    const options: Partial<Record<ActivityFacetField, FilterOption[]>> = {
+      verbs: VERB_OPTIONS,
+      kinds: toOptions(values[ACTIVITY_FACET_PATHS.kind]),
+      actors: actorFacetOptions(values[ACTIVITY_FACET_PATHS.actor], actorNames),
+      interfaces: toOptions(values[ACTIVITY_FACET_PATHS.interface], interfaceName),
+    }
+    const labelOf: Partial<Record<ActivityFacetField, (v: string) => string>> = {
+      verbs: v => ownValue<string>(VERB_LABELS, v) ?? v,
+      actors: v => actorOptionLabel(v, actorNames),
+      interfaces: interfaceName,
+    }
+    return fieldIds.map((field): EnumFilterField => {
+      const listed = options[field] ?? []
+      // A picked value stays listed, under its display name, even when the
+      // facets no longer return it, so it can always be unticked.
+      const known = new Set(listed.map(o => o.value))
+      const picked = [...new Set([...(filters[field] ?? []), ...(filters.exclude?.[field] ?? [])])]
+        .filter(v => !known.has(v))
+        .map(v => ({ value: v, label: labelOf[field]?.(v) ?? v }))
+      return {
+        id: field,
+        label: FIELD_LABELS[field],
+        type: 'enum',
+        options: picked.length ? [...listed, ...picked] : listed,
+        isSearching: field !== 'verbs' && loading,
+        emptyHint: EMPTY_HINT[field],
+      }
+    })
+  }, [fieldIds, values, actorNames, filters, loading])
+
+  // The filters changed under the open editor (a chip removed, the back
+  // button): bring its rows in line, unless they already say the same.
+  const selectionKey = activitySelectionKey(filters, fieldIds)
+  const [seenKey, setSeenKey] = useState(selectionKey)
+  const keyOf = (rules: readonly FilterRule[]) => activitySelectionKey(applyActivityRules({}, rules, fieldIds), fieldIds)
+  if (seenKey !== selectionKey) {
+    setSeenKey(selectionKey)
+    if (open && keyOf(draft) !== selectionKey)
+      setDraft(syncActivityRules(draft, filters, fieldIds))
+  }
+
+  const value = useMemo<FilterRuleSet>(() => ({
+    conjunction: 'and',
+    rules: open
+      ? draft.filter(rule => (fieldIds as readonly string[]).includes(rule.field))
+      : activityFiltersToRules(filters, fieldIds),
+  }), [open, draft, filters, fieldIds])
+
+  if (fields.length === 0)
+    return null
 
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next)
-        // Reopen on the attribute list.
-        if (next)
-          setAttribute(null)
-      }}
-    >
-      <PopoverTrigger asChild>
-        <Button
-          type="secondary"
-          theme="outline"
-          size="small"
-          className={cn('gap-1.5 font-normal', className)}
-          icon={<Icon icon={ListFilter} size={14} aria-hidden />}
-          data-slot="activity-filters"
-        >
-          Filter
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-64 p-1">
-        {current
-          ? (
-              <>
-                <button type="button" className={cn(MENU_ITEM, 'text-muted-foreground mb-0.5 text-xs')} onClick={() => setAttribute(null)}>
-                  <Icon icon={ChevronLeft} size={14} aria-hidden />
-                  <span className="sr-only">Back to filters. </span>
-                  {current.label}
-                </button>
-                <FacetPanel
-                  key={current.field}
-                  label={current.label}
-                  options={options[current.field]}
-                  value={(filters[current.field] ?? []) as string[]}
-                  excluded={filters.exclude?.[current.field] ?? []}
-                  onChange={(include, exclude) => setFacet(current.field, include, exclude)}
-                  loading={current.field !== 'verbs' && loading}
-                  emptyText={current.empty}
-                />
-              </>
-            )
-          : (
-              <ul aria-label="Filter by" className="flex flex-col">
-                {attributes.map(item => (
-                  <li key={item.control}>
-                    <button type="button" className={MENU_ITEM} onClick={() => setAttribute(item.control)}>
-                      <span className="flex-1">{item.label}</span>
-                      {picked(item.field) > 0 && (
-                        <span className="text-muted-foreground text-xs tabular-nums">{picked(item.field)}</span>
-                      )}
-                      <Icon icon={ChevronRight} size={14} aria-hidden className="text-muted-foreground" />
-                    </button>
-                  </li>
-                ))}
-                {wants('changeSource') && (
-                  <li className={cn(attributes.length > 0 && 'mt-1 border-t pt-1')}>
-                    <button
-                      type="button"
-                      aria-pressed={hidingSystem}
-                      className={MENU_ITEM}
-                      onClick={() => setFilters(f => ({ ...f, changeSource: hidingSystem ? 'all' : 'human' }))}
-                    >
-                      <span className="flex-1">Hide system activity</span>
-                      {hidingSystem && <Icon icon={Check} size={14} aria-hidden />}
-                    </button>
-                  </li>
-                )}
-              </ul>
-            )}
-      </PopoverContent>
-    </Popover>
+    <div className={cn('flex shrink-0', className)} data-slot="activity-filters">
+      <FilterBuilder
+        fields={fields}
+        value={value}
+        onChange={(next) => {
+          setDraft(next.rules)
+          // Only an edit that changes what is selected touches the filters
+          // (a new, empty row doesn't).
+          if (keyOf(next.rules) !== keyOf(value.rules))
+            setFilters(current => applyActivityRules(current, next.rules, fieldIds))
+        }}
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next)
+          if (next)
+            setDraft(value.rules)
+        }}
+        conjunctions={AND_ONLY}
+        labels={BUILDER_LABELS}
+        theme="outline"
+        align="start"
+      />
+    </div>
   )
 }
 
@@ -462,7 +294,7 @@ export function ActivityTimeRange({ className }: { className?: string }) {
         <Button
           type="secondary"
           theme="outline"
-          size="small"
+          size="xs"
           aria-label={`Time range: ${label}`}
           className={cn('gap-1.5 font-normal', className)}
           data-slot="activity-time-range"

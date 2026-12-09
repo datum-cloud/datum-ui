@@ -38,12 +38,21 @@ function withActor(actor: ActivityActor, changeSource: 'human' | 'system' = 'hum
 }
 
 describe('actor kinds', () => {
-  it('presents staff without personal identity', () => {
-    const a = withActor({ type: 'staff', name: 'Datum Support', uid: 's1' })
-    expect(actorKind(a)).toBe('staff')
-    expect(actorLabel(a)).toBe('Datum Support')
-    expect(actorSecondary(a)).toBeUndefined()
-    expect(actorTypeLabel(a)).toBe('Datum staff')
+  it('has no special case for a staff type: it is a person under its own name', () => {
+    const a = withActor({ type: 'staff', name: 'jane@datum.net', displayName: 'Jane Staff', uid: 's1' })
+    expect(actorKind(a)).toBe('person')
+    expect(actorLabel(a)).toBe('Jane Staff')
+    expect(actorSecondary(a)).toBe('jane@datum.net')
+    expect(actorTypeLabel(a)).toBe('User')
+  })
+
+  it('shows a controller by its own name, with the full name as secondary', () => {
+    const a = withActor({ type: 'controller', name: 'compute.datumapis.com/instance-controller' }, 'system')
+    expect(actorKind(a)).toBe('system')
+    expect(actorLabel(a)).toBe('instance-controller')
+    expect(actorSecondary(a)).toBe('compute.datumapis.com/instance-controller')
+    expect(actorLabel(withActor({ type: 'controller', name: 'billing-controller' }, 'system'))).toBe('billing-controller')
+    expect(actorSecondary(withActor({ type: 'controller', name: 'billing-controller' }, 'system'))).toBeUndefined()
   })
 
   it('names service accounts by their local part, with the full username as secondary', () => {

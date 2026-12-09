@@ -7,12 +7,11 @@ import { createElement } from 'react'
 import { cn } from '../../../../utils/cn'
 import { DateTime } from '../../date-time'
 import { useActivityClock } from '../hooks/use-activity-clock'
-import { actorKind } from '../utils/actor-kind'
-import { compactTime } from '../utils/compact-time'
+import { clockTime, compactTime } from '../utils/compact-time'
 import { isSafeHref } from '../utils/href'
 import { interfaceLabel } from '../utils/interface'
 import { resourceTitle } from '../utils/meta'
-import { actorLabel, summarySegments } from '../utils/summary'
+import { capitalizeSentence, splitLeadingActor, summarySegments } from '../utils/summary'
 import { useActivityStable } from './context'
 
 /** Names (who, what) carry the sentence; everything else is quiet. */
@@ -103,10 +102,23 @@ export function ActivityResourceName({
  * connecting words quiet. A mention's kind ("HTTPProxy" in "HTTPProxy
  * api-gateway") is a quiet word too; only the name is emphasised. Mentions
  * become links through `resolveLink`. People are shown by display name
- * (self-asserted, so always plain text); Datum staff only ever as "Datum
- * Support".
+ * (self-asserted, so always plain text). The activity's own resource is a
+ * mention too, whether or not the server sent a link for it.
+ *
+ * `omitActor` is for a row under a header that already names the actor: a
+ * sentence that opens with the actor loses the name and is capitalised
+ * ("Deleted Secret tls-cert"); the name stays for screen readers. A sentence
+ * that opens with anything else is shown whole.
  */
-export function ActivitySummaryText({ activity, links = true }: { activity: Activity, links?: boolean }) {
+export function ActivitySummaryText({
+  activity,
+  links = true,
+  omitActor = false,
+}: {
+  activity: Activity
+  links?: boolean
+  omitActor?: boolean
+}) {
   const { resolveLink } = useActivityStable()
   const segments = summarySegments(activity)
   if (segments.length === 0)
@@ -114,36 +126,26 @@ export function ActivitySummaryText({ activity, links = true }: { activity: Acti
 
   // Automation and service accounts have no User link: when the sentence
   // opens with the raw actor name, show the actor's label there instead.
-  const rawActor = activity.spec?.actor?.name
-  const label = actorLabel(activity)
-  const leadingName = (text: string): { name: string, rest: string } | undefined => {
-    if (rawActor && text.startsWith(`${rawActor} `))
-      return { name: label, rest: text.slice(rawActor.length) }
-    if (actorKind(activity) === 'staff' && text.startsWith(`${label} `))
-      return { name: label, rest: text.slice(label.length) }
-    return undefined
+  const lead = splitLeadingActor(activity, segments)
+  let shown = segments
+  let prefix: ReactNode = null
+  if (lead && omitActor) {
+    const [next, ...others] = lead.rest
+    shown = next?.type === 'text' ? [{ type: 'text', text: capitalizeSentence(next.text) }, ...others] : lead.rest
+    prefix = <span className="sr-only">{`${lead.name} `}</span>
+  }
+  else if (lead && !lead.linked) {
+    shown = lead.rest
+    prefix = <span className={NAME}>{lead.name}</span>
   }
 
   return (
     <>
-      {segments.map((segment, index) => {
+      {prefix}
+      {shown.map((segment, index) => {
         const key = `${index}-${segment.text}`
-        if (segment.type === 'text') {
-          const lead = index === 0 ? leadingName(segment.text) : undefined
-          if (lead) {
-            return (
-              <span key={key}>
-                <span className={NAME}>{lead.name}</span>
-                <span className={QUIET}>{lead.rest}</span>
-              </span>
-            )
-          }
+        if (segment.type === 'text')
           return <span key={key} className={QUIET}>{segment.text}</span>
-        }
-        // Datum staff: the role as plain text; no link, tooltip or marker.
-        if (segment.staff)
-          return <span key={key} className={NAME} data-slot="activity-staff-mention">{segment.text}</span>
-
         // "HTTPProxy api-gateway": the kind is a plain word, the name stands out.
         const kind = segment.link.resource.kind
         const kindPrefix = !segment.substituted && kind && segment.text.startsWith(`${kind} `) ? `${kind} ` : ''
@@ -163,8 +165,10 @@ export function ActivitySummaryText({ activity, links = true }: { activity: Acti
 }
 
 /**
- * Compact time: "3m", "2h", "6d", then a short date ("12 Nov") after a
- * week. The exact local time and UTC are in the tooltip.
+ * The row's time. `relative` is compact: "3m", "2h", "6d", then a short date
+ * ("12 Nov") after a week. `clock` is the time of day ("14:32"), for rows
+ * under a day header that already gives the date. `absolute` is both
+ * ("9 Dec, 14:32"). The exact local time and UTC are in the tooltip.
  */
 export function ActivityTime({
   activity,
@@ -174,7 +178,7 @@ export function ActivityTime({
   className,
 }: {
   activity: Activity
-  mode?: 'relative' | 'absolute'
+  mode?: 'relative' | 'absolute' | 'clock'
   tooltip?: boolean
   /** Text before the time, e.g. "· " for the inline form. */
   prefix?: string
@@ -189,7 +193,7 @@ export function ActivityTime({
   if (mode === 'absolute') {
     return <DateTime date={ts} variant="absolute" format="d MMM, HH:mm" tooltip={tooltip ? 'detailed' : false} className={classes} />
   }
-  const text = compactTime(ts, now)?.text
+  const text = mode === 'clock' ? clockTime(ts) : compactTime(ts, now)?.text
   if (!text)
     return null
   const time = (
@@ -202,9 +206,10 @@ export function ActivityTime({
 }
 
 /**
- * "via Terraform", "via CLI": how the change was made, when it wasn't the
- * console (the default, so not worth saying) or a controller. Client-reported
- * and unverified; the detail says so.
+ * "via Terraform", "via CLI" as muted words trailing a sentence: how the
+ * change was made, when it wasn't the console (the default, so not worth
+ * saying) or a controller. Client-reported and unverified; the detail says
+ * so.
  */
 export function ActivityVia({ activity, className }: { activity: Activity, className?: string }) {
   const iface = activity.spec?.interface
@@ -214,5 +219,10 @@ export function ActivityVia({ activity, className }: { activity: Activity, class
   const text = interfaceLabel({ type: iface.type })
   if (!text)
     return null
-  return <span className={cn('text-muted-foreground shrink-0 text-xs whitespace-nowrap', className)} data-slot="activity-via">{text}</span>
+  return (
+    <>
+      {' '}
+      <span className={cn(QUIET, className)} data-slot="activity-via">{text}</span>
+    </>
+  )
 }

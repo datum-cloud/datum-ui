@@ -26,12 +26,12 @@ export type ChangeSource = 'human' | 'system'
 
 /**
  * Actor kinds: people (`user`), Milo service accounts (`serviceaccount`,
- * changeSource `system`), automation (`system` / `controller`) and Datum
- * staff acting on a customer's resources (`staff`: name "Datum Support", no
- * email / display name / avatar). Older records may carry other strings
- * (e.g. "machine account").
+ * changeSource `system`) and automation (`system` / `controller`). Older
+ * records may carry other strings (e.g. "machine account"); anything
+ * unrecognised is shown as a person, or as automation when the change source
+ * is `system`.
  */
-export type ActorType = 'user' | 'serviceaccount' | 'system' | 'controller' | 'staff'
+export type ActorType = 'user' | 'serviceaccount' | 'system' | 'controller'
 
 export interface ActivityActor {
   type: ActorType | (string & {})

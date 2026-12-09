@@ -8,6 +8,7 @@ import { Tooltip } from '../../../base/tooltip'
 import { formatAbsoluteDate, getBrowserTimezone, parseDate } from '../../date-time/formatters'
 import { isActivityForbidden } from '../client/errors'
 import { useActivityClock } from '../hooks/use-activity-clock'
+import { ACTIVITY_SKELETON_DELAY_MS, useElapsed } from '../hooks/use-elapsed'
 import { compactTimeAgo } from '../utils/compact-time'
 import { isSafeHref } from '../utils/href'
 import { actorLabel, summaryDisplayText } from '../utils/summary'
@@ -27,6 +28,21 @@ export interface ActivitySummaryProps {
   className?: string
 }
 
+/** The line's shape while the latest activity loads; nothing for the first moments, so a fast answer doesn't flash. */
+function SummarySkeleton({ actor, className }: { actor: boolean, className: string }) {
+  const visible = useElapsed(ACTIVITY_SKELETON_DELAY_MS)
+  return (
+    <span className={className} data-slot="activity-summary" data-state="loading">
+      <span role="status" className="sr-only">{visible ? 'Loading latest activity' : ''}</span>
+      {/* Space for the line is held from the start; the blocks appear after the delay. */}
+      <span aria-hidden className={cn('inline-flex h-5 items-center gap-1.5', visible ? 'animate-in fade-in-0 duration-200 ease-out motion-reduce:animate-none' : 'invisible')}>
+        {actor && <Skeleton className="size-4 shrink-0 rounded-full motion-reduce:animate-none" />}
+        <Skeleton className="h-3 w-44 rounded-sm motion-reduce:animate-none" />
+      </span>
+    </span>
+  )
+}
+
 /**
  * One line for a resource header, from the latest activity in Root's feed:
  *
@@ -43,14 +59,8 @@ export function ActivitySummary({ actor = true, href, onClick, emptyState, class
   const latest = feed.activities[0]
   const base = cn('text-muted-foreground inline-flex min-w-0 max-w-full items-center gap-1.5 text-sm', className)
 
-  if (feed.isLoading && !latest) {
-    return (
-      <span className={base} role="status" aria-label="Loading latest activity" data-slot="activity-summary">
-        <Skeleton className="size-4 shrink-0 rounded-full" />
-        <Skeleton className="h-3 w-40 rounded-sm" />
-      </span>
-    )
-  }
+  if (feed.isLoading && !latest)
+    return <SummarySkeleton actor={actor} className={base} />
   if (feed.error && !latest) {
     return (
       <span className={base} data-slot="activity-summary" data-state="error">

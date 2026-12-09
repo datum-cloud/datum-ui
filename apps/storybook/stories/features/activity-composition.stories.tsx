@@ -24,8 +24,8 @@ const meta: Meta = {
       description: {
         component:
           'The smaller compositions. A panel is `Activity.Feed density="compact" limit={5}` with a View all link; '
-          + 'a resource header uses `Activity.Summary`. Mount `Activity.Detail` anywhere inside Root and rows open '
-          + 'it; leave it out and rows are plain text. Raw JSON is staff-only and off unless `rawObject` is set. '
+          + 'a resource header uses `Activity.Summary`. Mount `Activity.Detail` (the sheet) anywhere inside Root and '
+          + 'rows open it; leave it out and rows are plain text. (The Explorer opens details in place instead.) Raw JSON is staff-only and off unless `rawObject` is set. '
           + 'System activity is hidden by default everywhere; pass `defaultFilters={{}}` to show it.',
       },
     },
@@ -135,12 +135,12 @@ export const Summary: Story = {
   render: () => <SummaryStory />,
 }
 
-function DetailStory({ pick, rawObject = false }: { pick: 'changes' | 'staff', rawObject?: boolean }) {
+function DetailStory({ pick, rawObject = false }: { pick: 'changes' | 'cli', rawObject?: boolean }) {
   const client = useFixtureClient()
   const [selected] = useState(() => {
     const match = pick === 'changes'
       ? client.activities.find(a => (a.spec.changes?.length ?? 0) > 1)
-      : client.activities.find(a => a.spec.actor.type === 'staff')
+      : client.activities.find(a => a.spec.interface?.type === 'cli')
     return match?.metadata.name ?? null
   })
   return (
@@ -170,18 +170,18 @@ export const DetailWithChanges: Story = {
 }
 
 export const DetailWithRawObject: Story = {
-  name: 'Detail with raw object (staff)',
+  name: 'Detail with raw object (staff tools)',
   parameters: {
     docs: {
       description: {
         story:
           'For staff and provider tools only: `<Activity.Detail rawObject />` adds the Activity as JSON, collapsed '
-          + 'until shown, with a copy button. Customer pages leave it off (the default). This one is a Datum staff '
-          + 'access: always "Datum Support" with the shield glyph, and the staff-access disclosure under the actor.',
+          + 'until shown, with a copy button. Customer pages leave it off (the default). The activity here came '
+          + 'through the CLI, so the detail also shows the client-reported interface.',
       },
     },
   },
-  render: () => <DetailStory pick="staff" rawObject />,
+  render: () => <DetailStory pick="cli" rawObject />,
 }
 
 function CustomCompositionStory() {
@@ -191,10 +191,11 @@ function CustomCompositionStory() {
       <div className="flex max-w-3xl flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2">
           <Activity.Search />
-          <Activity.Filters controls={['actor', 'changeSource']} />
+          <Activity.Filters controls={['actor', 'kind']} />
           <div className="ml-auto flex items-center gap-1">
             <Activity.LiveToggle />
             <Activity.GroupToggle />
+            <Activity.DisplayOptions />
           </div>
         </div>
         <Activity.ActiveFilters />
@@ -210,8 +211,9 @@ export const CustomComposition: Story = {
     docs: {
       description: {
         story:
-          'Parts assembled by hand: search, a Filter menu limited to Actor and "Hide system activity", the live '
-          + 'indicator, the group toggle, chips, and a feed with verb labels and absolute times turned on.',
+          'Parts assembled by hand: search, a Filter button limited to Actor and Resource type, the live '
+          + 'indicator, the group toggle as a quiet button, the display menu (which holds "Show system activity"), '
+          + 'chips, and a feed with verb labels and absolute times turned on.',
       },
     },
   },

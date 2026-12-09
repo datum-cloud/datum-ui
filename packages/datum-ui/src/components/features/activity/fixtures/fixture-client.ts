@@ -15,12 +15,16 @@ import { resolveActivityTimeBound } from '../utils/time-range'
 import { createActivityFixtures, nextLiveActivityFixture } from './activities'
 import { activityCelEnv, evaluateActivityCel } from './mock-cel'
 
-export type ActivityFixtureScenario = 'fixtures' | 'empty' | 'forbidden' | 'error' | 'slow'
+export type ActivityFixtureScenario = 'fixtures' | 'empty' | 'forbidden' | 'error' | 'slow' | 'pending'
 
 export interface ActivityFixtureClientOptions {
   /** Served activities, newest first. Default `createActivityFixtures()`. */
   activities?: Activity[]
-  /** Default `fixtures`. `slow` adds latency; `forbidden` / `error` fail every call. */
+  /**
+   * Default `fixtures`. `slow` adds latency; `forbidden` / `error` fail every
+   * call; `pending` never answers (until the scenario is changed and the
+   * request made again), for holding a loading state on screen.
+   */
   scenario?: ActivityFixtureScenario
   /** Delay before list/facets resolve. Default 350ms (2500ms for `slow`). */
   latencyMs?: number
@@ -38,6 +42,16 @@ export interface ActivityFixtureClient extends ActivityClient {
   scenario: ActivityFixtureScenario
   /** Open watch streams (tests). */
   readonly watchers: number
+}
+
+/** Never resolves; rejects when the request is aborted, like a real one would. */
+function hang(signal: AbortSignal): Promise<never> {
+  return new Promise((_, reject) => {
+    if (signal.aborted)
+      reject(signal.reason)
+    else
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+  })
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -140,6 +154,8 @@ export function createActivityFixtureClient(options: ActivityFixtureClientOption
     emit,
 
     async list(request, { signal }) {
+      if (state.scenario === 'pending')
+        await hang(signal)
       await sleep(latency(), signal)
       const fail = failure()
       if (fail)
@@ -152,6 +168,8 @@ export function createActivityFixtureClient(options: ActivityFixtureClientOption
     },
 
     async facets(request, { signal }) {
+      if (state.scenario === 'pending')
+        await hang(signal)
       await sleep(latency(), signal)
       const fail = failure()
       if (fail)

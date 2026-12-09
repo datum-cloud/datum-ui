@@ -4,7 +4,8 @@ import type { KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import type { Activity } from '../types'
 import type { ActivityCollapseMode, CollapsedActivityRow } from '../utils/collapse'
 import type { ActivityResourceGroup } from '../utils/group'
-import type { ActivityDensity, ActivityTimestampMode } from './types'
+import type { ActivityThread } from '../utils/thread'
+import type { ActivityDensity, ActivityDetailMode, ActivityTimestampMode } from './types'
 import { ArrowUp, RefreshCw, TriangleAlert } from 'lucide-react'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '../../../../utils/cn'
@@ -12,8 +13,13 @@ import { Button } from '../../../base/button'
 import { Icon } from '../../../icons/icon-wrapper'
 import { collapseRuns, limitByRows } from '../utils/collapse'
 import { groupByDay, groupByDayAndResource } from '../utils/group'
+import { interfaceLabel } from '../utils/interface'
 import { activityIdentity, newActivitiesLabel } from '../utils/live'
-import { useActivity, useActivityStable } from './context'
+import { actorLabel } from '../utils/summary'
+import { spansTenants, THREAD_PREVIEW_ROWS, threadRows } from '../utils/thread'
+import { ActivityActor } from './actor'
+import { useActivity, useActivityStable, useRegisterPart } from './context'
+import { ActivityInlineDetail } from './detail'
 import { ActivityItem } from './item'
 import { enterLiveItem, fadeIn, fadeOutHighlight, prefersReducedMotion } from './motion'
 import { ActivityAnchor } from './parts'
@@ -99,12 +105,44 @@ function DayHeader({ id, label, compact, level }: {
       id={id}
       data-slot="activity-day-header"
       className={cn(
-        'bg-background text-muted-foreground sticky top-0 z-1 pb-1.5 text-xs font-medium',
-        compact ? 'px-2 pt-3' : 'px-3 pt-5',
+        'bg-background sticky top-0 z-1 font-medium',
+        compact
+          ? 'text-muted-foreground px-2 pt-3 pb-1.5 text-xs'
+          // Pages: a heading in its own right, with room above (less for the first).
+          : 'text-foreground px-3 pt-7 pb-2 text-sm group-first/day:pt-2',
       )}
     >
       {label}
     </Heading>
+  )
+}
+
+/** Who a thread is by and through what, once, above its rows. */
+function ThreadHeader({ activity, actor, via, tenant }: {
+  activity: Activity
+  actor: boolean
+  via: boolean
+  /** Named when the feed's rows belong to more than one tenant. */
+  tenant: boolean
+}) {
+  const type = activity.spec?.interface?.type
+  // The console is the default, so not worth saying (as in a row's sentence).
+  const through = via && type && type !== 'console' ? interfaceLabel({ type }) : undefined
+  const tenantName = tenant ? activity.spec?.tenant?.name : undefined
+  return (
+    <div className="flex items-start gap-3 px-3 py-1.5" data-slot="activity-thread-header">
+      {actor && <ActivityActor activity={activity} size="lg" interfaceBadge={via} />}
+      <p className="min-w-0 flex-1 py-1 text-sm leading-5 [overflow-wrap:anywhere]">
+        <span className="text-foreground font-medium">{actorLabel(activity)}</span>
+        {through && <span className="text-muted-foreground">{` ${through}`}</span>}
+        {tenantName && (
+          <>
+            <span className="text-muted-foreground"> in </span>
+            <span className="text-foreground font-medium">{tenantName}</span>
+          </>
+        )}
+      </p>
+    </div>
   )
 }
 
@@ -169,7 +207,7 @@ function LoadMore({ infinite }: { infinite: boolean }) {
         ref={ref}
         role="alert"
         data-slot="activity-load-more-error"
-        className="text-muted-foreground flex flex-wrap items-center justify-center gap-3 py-3 text-xs"
+        className="text-muted-foreground flex min-h-12 flex-wrap items-center justify-center gap-3 text-xs"
       >
         <span>
           Couldn&apos;t load more activity
@@ -181,10 +219,12 @@ function LoadMore({ infinite }: { infinite: boolean }) {
       </div>
     )
   }
+  // The same height as the "End of activity" line that replaces it, so the
+  // end of the list doesn't move when the last page lands.
   return (
-    <div ref={ref} className="flex justify-center py-3" data-slot="activity-load-more">
+    <div ref={ref} className="flex h-12 items-center justify-center" data-slot="activity-load-more" aria-busy={loading || undefined}>
       <Button type="secondary" theme="borderless" size="xs" loading={loading} onClick={loadMore}>
-        {loading ? 'Loading' : 'Load more'}
+        {loading ? 'Loading more' : 'Load more'}
       </Button>
     </div>
   )
@@ -213,11 +253,36 @@ export interface ActivityFeedProps {
   'actor'?: boolean
   /** Verb chip per row. Default false: the summary already says it. */
   'verb'?: boolean
-  /** "via CLI" / "via Terraform" before the time on wide rows (never for Console). Default true. */
+  /**
+   * How a change was made, when it wasn't the console: a badge on the mark's
+   * corner and "via CLI" after the sentence, or in a thread's header
+   * (comfortable only). Default true.
+   */
   'via'?: boolean
+  /**
+   * Gather consecutive rows by the same actor through the same interface
+   * under one header, without repeating the mark; a thread shows its first
+   * four rows, then "Show N more". Comfortable feeds only, and never while
+   * grouped by resource. Default true.
+   */
+  'threads'?: boolean
+  /**
+   * Where a row's detail opens. `sheet`: in `<Activity.Detail />`, when one
+   * is mounted (otherwise rows only call `onItemClick`). `inline`: in place
+   * beneath the row, one at a time; rows get a chevron and no sheet is
+   * needed. Default `sheet`; `Activity.Explorer` uses `inline`.
+   */
+  'detail'?: ActivityDetailMode
+  /** Show the raw Activity JSON in an inline detail. Staff and provider surfaces only. Default false. */
+  'rawObject'?: boolean
   /** Fold runs of similar events. Default: Root's `collapse`, else `system` (comfortable) or `all` (compact). */
   'collapse'?: ActivityCollapseMode
-  /** Default `relative`. */
+  /**
+   * Default `relative`: "5m" / "2h" under Today and the time of day
+   * ("14:32") under earlier day headers, which already give the date.
+   * Without day headers, compact, or grouped by resource it stays compact
+   * ("3m", then a short date).
+   */
   'timestamp'?: ActivityTimestampMode
   /** "Only this" / "Exclude" menu per row. Default: when filters are on screen. */
   'filterActions'?: boolean
@@ -254,6 +319,9 @@ export function ActivityFeed({
   actor = true,
   verb = false,
   via = true,
+  threads = true,
+  detail = 'sheet',
+  rawObject = false,
   collapse: collapseProp,
   timestamp = 'relative',
   filterActions,
@@ -270,6 +338,8 @@ export function ActivityFeed({
     groupByResource: grouped,
     collapse: collapseMode,
     selectedName,
+    selectedActivity,
+    selectedStatus,
     selectActivity,
     hasActiveFilters,
     clearFilters,
@@ -277,6 +347,10 @@ export function ActivityFeed({
   } = useActivity()
   const { registerTopVisible } = useActivityStable()
   const compact = density === 'compact'
+  const inline = detail === 'inline'
+  // An inline feed is its own detail: Root looks up a shared link's activity for it.
+  useRegisterPart('detail', inline)
+  const threaded = threads && !compact
   const showDays = dayHeaders ?? !compact
   const level = headingLevel ?? (compact ? 3 : 2)
   const pagingMode = limit !== undefined ? 'none' : (paging ?? (compact ? 'button' : 'infinite'))
@@ -293,6 +367,7 @@ export function ActivityFeed({
     () => ({ open: new Set(), fade: new Set() }),
   )
   const expandedRuns = runs.open
+  const [openThreads, setOpenThreads] = useState<ReadonlySet<string>>(() => new Set())
 
   // `limit` counts visible rows (after folding), not fetched activities.
   const items = useMemo(
@@ -306,6 +381,7 @@ export function ActivityFeed({
     [grouped, showDays, items, collapse],
   )
   const flatRows = useMemo(() => (!grouped && !showDays ? collapseRuns(items, collapse) : null), [grouped, showDays, items, collapse])
+  const multiTenant = useMemo(() => threaded && spansTenants(items), [threaded, items])
 
   // --- live: hold arrivals while the top is out of view -------------------------
 
@@ -389,12 +465,17 @@ export function ActivityFeed({
   useLayoutEffect(() => {
     openRef.current = (activity: Activity) => {
       onItemClick?.(activity)
-      if (mounted.detail)
+      // In place the row is a disclosure: a second click closes it.
+      if (inline)
+        selectActivity(activity.metadata?.name === selectedName ? null : activity)
+      else if (mounted.detail)
         selectActivity(activity)
     }
   })
   const open = useCallback((activity: Activity) => openRef.current(activity), [])
-  const clickable = mounted.detail || !!onItemClick
+  const clickable = inline || mounted.detail || !!onItemClick
+  const detailId = `${baseId}-detail`
+  const isSelected = (activity: Activity) => !!selectedName && activity.metadata?.name === selectedName
 
   // Stable, so it doesn't defeat the rows' memo.
   const toggleRun = useCallback((key: string, byPointer: boolean) => {
@@ -416,45 +497,117 @@ export function ActivityFeed({
     })
   }, [])
 
-  const renderItem = (activity: Activity, overrides?: { density?: ActivityDensity }, run?: CollapsedActivityRow) => (
+  // A folded run or a thread's hidden rows open by themselves when they hold
+  // the open activity (a shared link, say), so its detail has a row to sit under.
+  const holdsSelected = (row: CollapsedActivityRow) => !!selectedName && inline && row.rest.some(isSelected)
+  const runOpen = (row: CollapsedActivityRow) => expandedRuns.has(row.key) || holdsSelected(row)
+  const rowCount = (row: CollapsedActivityRow) => 1 + (runOpen(row) ? row.rest.length : 0)
+
+  interface RowOptions {
+    density?: ActivityDensity
+    timestamp?: ActivityTimestampMode
+    /** The row sits under a thread header. */
+    threaded?: boolean
+    run?: CollapsedActivityRow
+  }
+
+  const renderItem = (activity: Activity, options: RowOptions = {}) => (
     <ActivityItem
       activity={activity}
-      density={overrides?.density ?? density}
+      density={options.density ?? density}
       actor={actor}
       verb={verb}
       via={via}
-      timestamp={timestamp}
+      timestamp={options.timestamp ?? timestamp}
       filterActions={actions}
       onOpen={clickable ? open : undefined}
-      selected={!!selectedName && activity.metadata?.name === selectedName}
-      similarCount={run?.rest.length}
-      similarOpen={run ? expandedRuns.has(run.key) : undefined}
-      runKey={run?.key}
-      onToggleSimilar={run ? toggleRun : undefined}
+      selected={isSelected(activity)}
+      expandable={inline}
+      detailId={inline ? detailId : undefined}
+      threaded={options.threaded}
+      similarCount={options.run?.rest.length}
+      similarOpen={options.run ? runOpen(options.run) : undefined}
+      runKey={options.run?.key}
+      onToggleSimilar={options.run ? toggleRun : undefined}
     />
   )
 
-  /** Articles for one feed: run heads (with "+N similar" inside) and any expanded rows. */
-  const renderRuns = (rows: CollapsedActivityRow[], last: boolean, complete: boolean) => {
-    const total = rows.reduce((n, r) => n + 1 + (expandedRuns.has(r.key) ? r.rest.length : 0), 0)
-    const setSize = complete || !last ? total : -1
-    let pos = 0
-    return rows.flatMap((row) => {
-      const isOpen = expandedRuns.has(row.key)
-      const headId = rowId(row.head)
-      return [
-        <Article key={headId} activity={row.head} pos={++pos} setSize={setSize} enterIndex={feed.freshIds.get(headId)}>
-          {renderItem(row.head, undefined, row.rest.length > 0 ? row : undefined)}
-        </Article>,
-        ...(isOpen
-          ? row.rest.map(a => (
-              <Article key={rowId(a)} activity={a} pos={++pos} setSize={setSize} fade={runs.fade.has(row.key)}>
-                {renderItem(a)}
-              </Article>
-            ))
-          : []),
-      ]
+  /** The open row's detail, beneath it and in line with its sentence. */
+  const renderInlineDetail = (activity: Activity, rowDensity: ActivityDensity = density) => inline && isSelected(activity) && (
+    // In line with the sentence; on a phone it takes the row's full width instead.
+    <div className={cn('pb-2', rowDensity === 'compact' ? 'pr-2' : 'pr-3', !actor ? 'pl-3' : rowDensity === 'compact' ? 'pl-[2.125rem]' : 'pl-3 sm:pl-[3.25rem]')}>
+      <ActivityInlineDetail id={detailId} activity={activity} rawObject={rawObject} filterActions={actions} />
+    </div>
+  )
+
+  /** One run: its head (with "+N similar" inside) and, when open, the rows folded under it. */
+  const renderRun = (row: CollapsedActivityRow, position: { pos: number }, setSize: number, options: RowOptions = {}) => {
+    const headId = rowId(row.head)
+    return [
+      <Article key={headId} activity={row.head} pos={++position.pos} setSize={setSize} enterIndex={feed.freshIds.get(headId)}>
+        {renderItem(row.head, { ...options, run: row.rest.length > 0 ? row : undefined })}
+        {renderInlineDetail(row.head)}
+      </Article>,
+      ...(runOpen(row)
+        ? row.rest.map(a => (
+            <Article key={rowId(a)} activity={a} pos={++position.pos} setSize={setSize} fade={runs.fade.has(row.key)}>
+              {renderItem(a, options)}
+              {renderInlineDetail(a)}
+            </Article>
+          ))
+        : []),
+    ]
+  }
+
+  const toggleThread = (key: string) => setOpenThreads((current) => {
+    const next = new Set(current)
+    if (!next.delete(key))
+      next.add(key)
+    return next
+  })
+
+  /** A thread: its header once, then its rows on a rail, four at first. */
+  const renderThread = (thread: ActivityThread, shown: CollapsedActivityRow[], expanded: boolean, position: { pos: number }, setSize: number, options: RowOptions) => {
+    const hidden = thread.rows.length - shown.length
+    return (
+      <div key={`thread-${thread.key}`} className="relative" data-slot="activity-thread">
+        <ThreadHeader activity={thread.head} actor={actor} via={via} tenant={multiTenant} />
+        {actor && <span aria-hidden className="bg-border absolute top-[2.375rem] bottom-1.5 left-[calc(0.75rem+13.5px)] w-px" />}
+        {shown.flatMap(row => renderRun(row, position, setSize, { ...options, threaded: true }))}
+        {(hidden > 0 || expanded) && (
+          <div className="flex gap-3 px-3">
+            {actor && <span aria-hidden className="w-7 shrink-0" />}
+            <button
+              type="button"
+              aria-expanded={expanded}
+              data-slot="activity-thread-toggle"
+              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring h-7 cursor-pointer rounded-sm text-xs tabular-nums transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:outline-none"
+              onClick={() => toggleThread(thread.key)}
+            >
+              {expanded ? 'Show less' : `Show ${hidden} more`}
+            </button>
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  /** Articles for one feed: single rows and threads, with any expanded rows. */
+  const renderRuns = (rows: CollapsedActivityRow[], last: boolean, complete: boolean, options: RowOptions = {}) => {
+    const groups = (threaded ? threadRows(rows) : rows.map(row => ({ key: row.key, head: row.head, rows: [row] }))).map((thread) => {
+      const isThread = thread.rows.length > 1
+      const long = thread.rows.length > THREAD_PREVIEW_ROWS
+      const expanded = long && (openThreads.has(thread.key) || thread.rows.slice(THREAD_PREVIEW_ROWS).some(row => isSelected(row.head) || holdsSelected(row)))
+      const shown = long && !expanded ? thread.rows.slice(0, THREAD_PREVIEW_ROWS) : thread.rows
+      return { thread, isThread, expanded, shown }
     })
+    const total = groups.reduce((n, group) => n + group.shown.reduce((m, row) => m + rowCount(row), 0), 0)
+    // Unknown while more can load, or while some of a thread's rows are held back.
+    const setSize = (complete || !last) && groups.every(group => group.shown.length === group.thread.rows.length) ? total : -1
+    const position = { pos: 0 }
+    return groups.flatMap(group => group.isThread
+      ? [renderThread(group.thread, group.shown, group.expanded, position, setSize, options)]
+      : renderRun(group.shown[0]!, position, setSize, options))
   }
 
   const feedProps = (label: { labelledBy?: string, label?: string }, last: boolean) => ({
@@ -472,7 +625,7 @@ export function ActivityFeed({
   if (resourceSections) {
     const sections = resourceSections
     list = sections.map((section, si) => (
-      <div key={section.key}>
+      <div key={section.key} className="group/day">
         {showDays && (
           <DayHeader
             label={section.label}
@@ -497,6 +650,7 @@ export function ActivityFeed({
                       enterIndex={feed.freshIds.get(rowId(a))}
                     >
                       {renderItem(a, { density: 'compact' })}
+                      {renderInlineDetail(a, 'compact')}
                     </Article>
                   ))}
                 </div>
@@ -512,11 +666,13 @@ export function ActivityFeed({
     list = sections.map((section, si) => {
       const labelId = `${baseId}-d-${si}`
       const last = si === sections.length - 1
+      // The header gives the date, so earlier days only need the time of day.
+      const time: ActivityTimestampMode = timestamp === 'relative' && !compact && section.key !== 'today' ? 'clock' : timestamp
       return (
-        <div key={section.key}>
+        <div key={section.key} className="group/day">
           <DayHeader id={labelId} label={section.label} compact={compact} level={level} />
           <div className={rowsClass} {...feedProps({ labelledBy: labelId }, last)}>
-            {renderRuns(section.rows, last, complete)}
+            {renderRuns(section.rows, last, complete, { timestamp: time })}
           </div>
         </div>
       )
@@ -534,8 +690,9 @@ export function ActivityFeed({
 
   const hasRows = items.length > 0
   let body: ReactNode
-  if (feed.isLoading && !hasRows)
-    body = <ActivitySkeleton rows={Math.min(limit ?? 5, 5)} density={density} />
+  // Nothing to show yet: a first load, or a new query after one that found nothing.
+  if ((feed.isLoading || feed.isStale) && !hasRows)
+    body = <ActivitySkeleton rows={limit} density={density} dayHeader={showDays} thread={threaded && !grouped} />
   else if (feed.error && !hasRows)
     body = <ActivityError density={density} error={feed.error} onRetry={feed.refresh} />
   else if (!hasRows)
@@ -550,7 +707,8 @@ export function ActivityFeed({
     const current = (event.target as HTMLElement).closest('article')
     if (!current || !rootRef.current)
       return
-    const articles = [...rootRef.current.querySelectorAll<HTMLElement>('[role=feed] > article')]
+    // Articles in a thread sit one level down, inside the thread's block.
+    const articles = [...rootRef.current.querySelectorAll<HTMLElement>('[role=feed] article')]
     const next = articles[articles.indexOf(current) + (event.key === 'PageDown' ? 1 : -1)]
     if (next) {
       event.preventDefault()
@@ -558,7 +716,13 @@ export function ActivityFeed({
     }
   }
 
+  // The open activity isn't among the rows (a shared link to something
+  // older, or a filter change dropped it): show it on its own above the list.
+  const linked = inline && !!selectedName && !feed.isLoading && !items.some(isSelected)
+
   const refreshing = feed.isFetching && hasRows
+  // The rows are another query's: keep them, dimmed, until the new ones land.
+  const stale = feed.isStale && hasRows
   const showFooter = !!viewAll || !!children
   const showLoadMore = pagingMode !== 'none' && hasRows && (feed.hasMore || !!feed.loadMoreError)
   // Say so when the reader has reached the last page of a paged feed.
@@ -611,19 +775,53 @@ export function ActivityFeed({
       )}
       {/* Earlier results stay while a new query loads; a hairline of progress says it's pending. */}
       {refreshing && (
+        // Not for the first 150ms: a quick answer shows no progress at all.
         <div
           role="progressbar"
           aria-label="Updating results"
           data-slot="activity-progress"
-          className="bg-foreground/20 absolute inset-x-0 top-0 z-2 h-0.5 animate-pulse rounded-full"
-        />
+          className="animate-in fade-in-0 absolute inset-x-0 top-0 z-2 h-0.5 [animation-delay:150ms] [animation-fill-mode:backwards] motion-reduce:animate-none"
+        >
+          <div className="bg-foreground/20 h-full animate-pulse rounded-full motion-reduce:animate-none" />
+        </div>
       )}
-      <div data-fetching={refreshing ? '' : undefined} aria-busy={refreshing || feed.isLoading || undefined}>
+      {linked && (
+        <div className="mb-2 rounded-md border py-1" data-slot="activity-linked" aria-label="Open activity">
+          {selectedActivity
+            ? (
+                <>
+                  {renderItem(selectedActivity, { timestamp: timestamp === 'relative' ? 'absolute' : timestamp })}
+                  {renderInlineDetail(selectedActivity)}
+                </>
+              )
+            : (
+                <div className="flex items-center gap-3 pr-3">
+                  {selectedStatus === 'not-found'
+                    ? (
+                        <span className="text-muted-foreground min-w-0 flex-1 px-3 py-2.5 text-sm">
+                          Activity not found. It may be older than the retention window, or you may not have access to it.
+                        </span>
+                      )
+                    // A row is on its way: hold its place with one shaped like it.
+                    : <ActivitySkeleton rows={1} density={density} dayHeader={false} className="min-w-0 flex-1" />}
+                  <Button type="secondary" theme="borderless" size="xs" onClick={() => selectActivity(null)}>Dismiss</Button>
+                </div>
+              )}
+        </div>
+      )}
+      <div
+        data-fetching={refreshing ? '' : undefined}
+        data-stale={stale ? '' : undefined}
+        aria-busy={refreshing || feed.isLoading || feed.isStale || undefined}
+        // Dimming waits 150ms too, and lifts at once when the rows arrive.
+        className="transition-opacity duration-200 ease-out data-[stale]:opacity-50 data-[stale]:delay-150 motion-reduce:transition-none"
+        data-slot="activity-feed-body"
+      >
         {body}
       </div>
       {showLoadMore && <LoadMore infinite={pagingMode === 'infinite'} />}
       {showEnd && (
-        <p className="text-muted-foreground py-4 text-center text-xs" data-slot="activity-end">
+        <p className="text-muted-foreground flex h-12 items-center justify-center text-xs" data-slot="activity-end">
           End of activity
         </p>
       )}

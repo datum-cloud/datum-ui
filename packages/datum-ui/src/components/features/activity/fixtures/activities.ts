@@ -1,6 +1,6 @@
 /**
- * Realistic activities spread across a week: people, a service account, Datum
- * staff and controllers; creates, updates and deletes across several kinds;
+ * Realistic activities spread across a week: people, a service account and
+ * controllers; creates, updates and deletes across several kinds;
  * field changes, related objects, summary links, display names and avatars
  * (one deliberately broken). Timestamps are relative to `now`, so day headers
  * read Today / Yesterday / ….
@@ -81,8 +81,6 @@ const ACTORS = {
     name: 'deployer@acme-web.iam.datumapis.com',
     uid: 'sa-deployer',
   },
-  // Datum staff acting in a customer's org: no email, display name or avatar.
-  staff: { type: 'staff', name: 'Datum Support', uid: 'staff-access-1' },
   gateway: { type: 'controller', name: 'gateway-controller', uid: 'c-gateway' },
   dns: { type: 'controller', name: 'dns-operator', uid: 'c-dns' },
   scheduler: { type: 'controller', name: 'compute-scheduler', uid: 'c-sched' },
@@ -201,18 +199,16 @@ const DEFAULT_INTERFACE: Partial<Record<ActorKey, ActivityInterface>> = {
   gateway: { type: 'controller', client: 'gateway-controller' },
   dns: { type: 'controller', client: 'dns-operator' },
   scheduler: { type: 'controller', client: 'compute' },
-  staff: { type: 'console' },
 }
 
 const SPECS: Spec[] = [
-  // Staff access in a customer org (summary already says "Datum Support").
+  // A change with one field, by someone whose record has no display name.
   {
     ago: 20,
-    actor: 'staff',
+    actor: 'priya',
     verb: 'updated',
     res: 'domain',
     tail: 'verification settings',
-    tenant: { type: 'organization', name: 'acme' },
     changes: [{ field: 'spec.verification.method', old: 'dns', new: 'http' }],
   },
   // A service-account change via the API (not Terraform).
@@ -437,7 +433,7 @@ function build(spec: Spec, index: number, now: number): Activity {
   const summary = `${actor.name} ${spec.verb} ${object}${spec.tail ? ` ${spec.tail}` : ''}`
   const actorLink = userLink(spec.actor)
   const mentionLink = spec.mentions ? userLink(spec.mentions) : undefined
-  // Controllers and service accounts are system changes; staff count as human.
+  // Controllers and service accounts are system changes.
   const system = actor.type === 'controller' || actor.type === 'serviceaccount'
   const ts = new Date(now - spec.ago * MIN - index * 7_000).toISOString()
   const related = spec.related?.map(k => RES[k])
@@ -485,6 +481,69 @@ export function createActivityFixtures(now: number = Date.now()): Activity[] {
 
 /** Fixture feed timestamped at module load. */
 export const activityFixtures: Activity[] = createActivityFixtures()
+
+/**
+ * A feed made to show threads: runs of changes by one actor through one
+ * interface (a person at the CLI, a controller, a service account under
+ * Terraform), with single rows between them.
+ */
+const THREAD_SPECS: Spec[] = [
+  { ago: 3, actor: 'ben', verb: 'created', res: 'exportPolicy' },
+  {
+    ago: 5,
+    actor: 'ben',
+    verb: 'updated',
+    res: 'webFrontend',
+    changes: [
+      { field: 'spec.rules[0].matches[0].path.value', old: '/', new: '/app' },
+      { field: 'spec.hostnames[1]', new: 'www.acme.dev' },
+      { field: 'metadata.labels.release', old: '41', new: '42' },
+    ],
+  },
+  { ago: 8, actor: 'ben', verb: 'updated', res: 'secret' },
+  { ago: 9, actor: 'ben', verb: 'created', res: 'dnsWww' },
+  { ago: 12, actor: 'ben', verb: 'updated', res: 'domain', tail: 'verification settings' },
+  { ago: 14, actor: 'ben', verb: 'deleted', res: 'instance1' },
+  {
+    ago: 20,
+    actor: 'alice',
+    verb: 'updated',
+    res: 'apiGateway',
+    changes: [{ field: 'spec.rules[0].backends[0].endpoint', old: 'http://10.0.0.4:8080', new: 'http://10.0.0.9:8080' }],
+  },
+  { ago: 24, actor: 'gateway', verb: 'updated', res: 'apiGateway', tail: 'status to Ready', origin: 'event' },
+  { ago: 25, actor: 'gateway', verb: 'updated', res: 'webFrontend', tail: 'status to Ready', origin: 'event' },
+  { ago: 27, actor: 'gateway', verb: 'updated', res: 'domain', tail: 'status to Verified', origin: 'event' },
+  { ago: 31, actor: 'deployer', verb: 'updated', res: 'workload', changes: [{ field: 'spec.template.spec.containers[0].image', old: 'web:41', new: 'web:42' }] },
+  { ago: 33, actor: 'deployer', verb: 'patched', res: 'webFrontend' },
+  { ago: 40, actor: 'jordan', verb: 'updated', res: 'domain', tail: 'verification settings' },
+  { ago: 26 * 60, actor: 'scheduler', verb: 'created', res: 'instance0', related: ['workload'], origin: 'event' },
+  { ago: 26 * 60 + 1, actor: 'scheduler', verb: 'created', res: 'instance1', related: ['workload'], origin: 'event' },
+  // The same resource four times within minutes: folds behind "+3 similar" inside the thread.
+  ...[26 * 60 + 3, 26 * 60 + 4, 26 * 60 + 6, 26 * 60 + 9].map((ago): Spec => ({
+    ago,
+    actor: 'scheduler',
+    verb: 'updated',
+    res: 'workload',
+    tail: 'status to Progressing',
+    origin: 'event',
+  })),
+  { ago: 27 * 60, actor: 'priya', verb: 'created', res: 'dnsWww' },
+  { ago: 27 * 60 + 2, actor: 'priya', verb: 'updated', res: 'domain' },
+  { ago: 28 * 60, actor: 'sam', verb: 'created', res: 'invitation' },
+]
+
+/**
+ * Activities that fall into threads, newest first, timestamped relative to
+ * `now`. Named `act-800`, `act-801`, … in that order.
+ */
+export function createActivityThreadFixtures(now: number = Date.now()): Activity[] {
+  return THREAD_SPECS.map((spec, index) => {
+    const activity = build(spec, 800 + index, now)
+    activity.metadata.creationTimestamp = new Date(now - spec.ago * MIN - index * 1000).toISOString()
+    return activity
+  })
+}
 
 /** Specs the fake watch stream cycles through (timestamped on emit). */
 const LIVE_SPECS: Spec[] = [

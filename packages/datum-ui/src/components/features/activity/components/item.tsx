@@ -2,8 +2,10 @@
 
 import type { Activity } from '../types'
 import type { ActivityDensity, ActivityTimestampMode } from './types'
+import { ChevronDown } from 'lucide-react'
 import { memo } from 'react'
 import { cn } from '../../../../utils/cn'
+import { Icon } from '../../../icons/icon-wrapper'
 import { summaryDisplayText } from '../utils/summary'
 import { detectVerb, VERB_LABELS } from '../utils/verb'
 import { ActivityActor } from './actor'
@@ -18,7 +20,11 @@ export interface ActivityItemProps {
   actor?: boolean
   /** Verb label (Created / Updated / Deleted). Default false: the sentence already says it. */
   verb?: boolean
-  /** "via CLI" / "via Terraform" before the time, on rows wide enough (comfortable only). Default true. */
+  /**
+   * How the change was made, when it wasn't the console: a badge on the
+   * mark's corner and "via CLI" after the sentence (comfortable only).
+   * Default true.
+   */
   via?: boolean
   /** Default `relative` ("3m", then a short date after a week). */
   timestamp?: ActivityTimestampMode
@@ -30,6 +36,20 @@ export interface ActivityItemProps {
   onOpen?: (activity: Activity) => void
   /** The row's detail is open. */
   selected?: boolean
+  /**
+   * The row opens its detail in place beneath it: it gets a chevron beside
+   * the time and reports `selected` as `aria-expanded`. Default false (the
+   * detail is a sheet, or there is none).
+   */
+  expandable?: boolean
+  /** Id of the element holding the expanded detail, for `aria-controls`. */
+  detailId?: string
+  /**
+   * The row sits under a thread header that names its actor: no mark (its
+   * column stays empty, so sentences line up), no actor name at the start of
+   * the sentence, no "via". Comfortable only. Default false.
+   */
+  threaded?: boolean
   /** Similar activities folded under this row; shows a quiet "+N similar". */
   similarCount?: number
   /** The folded run is expanded. */
@@ -41,15 +61,19 @@ export interface ActivityItemProps {
   className?: string
 }
 
+const VERB_CHIP = 'border-border text-muted-foreground shrink-0 rounded-sm border px-1.5 text-xs leading-5'
+
 /**
- * One activity on one line.
+ * One activity as one sentence.
  *
- *   comfortable  (mark) Alice Nguyen updated HTTPProxy api-gateway  +2 similar   via CLI   3m  ⋮
+ *   comfortable  (mark) Alice Nguyen updated HTTPProxy api-gateway via CLI  +2 similar     3m ⌄ ⋮
  *   compact       │mark  Alice Nguyen updated HTTPProxy api-gateway · 3m
  *
- * Names carry the sentence in medium weight; the rest is quiet. The sentence
- * truncates with an ellipsis and the full text is the row's title. Compact
- * rows hang off a thin rail, with the time inline after the sentence.
+ * Names carry the sentence in medium weight; the rest is quiet. Comfortable
+ * rows have a 28px mark column and wrap a long sentence onto a second line,
+ * with the time staying beside the first. Compact rows hang off a thin rail,
+ * stay on one line (the full text is the row's title) and put the time
+ * inline after the sentence.
  *
  * The row opens through a stretched button behind the content; links sit
  * above it as their own focus stops, never nested in it.
@@ -65,6 +89,9 @@ function ActivityItemInner({
   filterActions = false,
   onOpen,
   selected = false,
+  expandable = false,
+  detailId,
+  threaded = false,
   similarCount = 0,
   similarOpen = false,
   runKey,
@@ -80,75 +107,120 @@ function ActivityItemInner({
     ? (detected.word ? detected.word.charAt(0).toUpperCase() + detected.word.slice(1) : VERB_LABELS[detected.verb])
     : undefined
 
+  const openButton = onOpen && (
+    <button
+      type="button"
+      className="focus-visible:ring-ring absolute inset-0 cursor-pointer rounded-md focus-visible:ring-2 focus-visible:outline-none"
+      aria-label={`Show details: ${text || 'activity'}`}
+      // In place, the button is a disclosure; otherwise it opens the sheet.
+      {...(expandable
+        ? { 'aria-expanded': selected, 'aria-controls': selected ? detailId : undefined }
+        : { 'aria-haspopup': 'dialog' as const })}
+      title={compact ? text : undefined}
+      data-slot="activity-item-open"
+      onClick={() => onOpen(activity)}
+    />
+  )
+  const similarToggle = similarCount > 0 && onToggleSimilar && runKey !== undefined && (
+    <button
+      type="button"
+      aria-expanded={similarOpen}
+      data-slot="activity-run-toggle"
+      className="text-muted-foreground hover:text-foreground focus-visible:ring-ring pointer-events-auto relative shrink-0 cursor-pointer rounded-sm text-xs whitespace-nowrap tabular-nums transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:outline-none"
+      onClick={event => onToggleSimilar(runKey, event.detail > 0)}
+    >
+      {similarOpen ? 'Hide similar' : `+${similarCount} similar`}
+    </button>
+  )
+  const rowClass = cn(
+    'group/row relative flex rounded-md',
+    'transition-colors duration-150 ease-out',
+    onOpen && 'hover:bg-foreground/[0.03]',
+    'data-[state=selected]:bg-foreground/[0.05]',
+  )
+
+  if (compact) {
+    return (
+      <div
+        data-slot="activity-item"
+        data-density={density}
+        data-state={selected ? 'selected' : undefined}
+        className={cn(
+          rowClass,
+          'items-center gap-2.5 px-2 py-1.5',
+          // Compact rows hang off a thin rail that runs from one mark to the next.
+          actor && 'before:bg-border before:absolute before:top-[calc(50%+11px)] before:left-[calc(0.5rem+7.5px)] before:h-[calc(100%-22px)] before:w-px [article:last-child_&]:before:hidden',
+          className,
+        )}
+      >
+        {openButton}
+        {actor && (
+          <span className={cn(passThrough, 'flex shrink-0')}>
+            <ActivityActor activity={activity} size="sm" />
+          </span>
+        )}
+        <p className={cn(passThrough, 'min-w-0 truncate text-sm leading-5')} title={onOpen ? undefined : text}>
+          <ActivitySummaryText activity={activity} links={links} />
+        </p>
+        {timestamp && (
+          <span className={cn(passThrough, '-ml-1 flex shrink-0')}>
+            <ActivityTime activity={activity} mode={timestamp} prefix="· " />
+          </span>
+        )}
+        {similarToggle}
+        {verbLabel && <span className={cn(passThrough, VERB_CHIP)} data-slot="activity-verb">{verbLabel}</span>}
+        {filterActions && (
+          <span className="relative -my-1 ml-auto flex shrink-0 items-center">
+            <ActivityRowActions activity={activity} />
+          </span>
+        )}
+      </div>
+    )
+  }
+
   return (
     <div
       data-slot="activity-item"
       data-density={density}
       data-state={selected ? 'selected' : undefined}
-      className={cn(
-        'group/row @container/row relative flex items-center rounded-md',
-        'transition-colors duration-150 ease-out',
-        onOpen && 'hover:bg-foreground/[0.03]',
-        'data-[state=selected]:bg-foreground/[0.05]',
-        compact ? 'gap-2.5 px-2 py-1.5' : 'gap-3 px-3 py-2',
-        // Compact rows hang off a thin rail that runs from one mark to the next.
-        compact && actor && 'before:bg-border before:absolute before:top-[calc(50%+11px)] before:left-[calc(0.5rem+7.5px)] before:h-[calc(100%-22px)] before:w-px [article:last-child_&]:before:hidden',
-        className,
-      )}
+      data-threaded={threaded ? '' : undefined}
+      className={cn(rowClass, 'items-start gap-3 px-3 py-1.5', className)}
     >
-      {onOpen && (
-        <button
-          type="button"
-          className="focus-visible:ring-ring absolute inset-0 cursor-pointer rounded-md focus-visible:ring-2 focus-visible:outline-none"
-          aria-label={`Show details: ${text || 'activity'}`}
-          aria-haspopup="dialog"
-          title={text}
-          data-slot="activity-item-open"
-          onClick={() => onOpen(activity)}
-        />
-      )}
-      {actor && (
-        <span className={cn(passThrough, 'flex shrink-0')}>
-          <ActivityActor activity={activity} size={compact ? 'sm' : 'md'} />
-        </span>
-      )}
-      <p className={cn(passThrough, 'min-w-0 truncate text-sm leading-5')} title={onOpen ? undefined : text}>
-        <ActivitySummaryText activity={activity} links={links} />
-      </p>
-      {compact && timestamp && (
-        <span className={cn(passThrough, '-ml-1 flex shrink-0')}>
-          <ActivityTime activity={activity} mode={timestamp} prefix="· " />
-        </span>
-      )}
-      {similarCount > 0 && onToggleSimilar && runKey !== undefined && (
-        <button
-          type="button"
-          aria-expanded={similarOpen}
-          data-slot="activity-run-toggle"
-          className="text-muted-foreground hover:text-foreground focus-visible:ring-ring relative shrink-0 cursor-pointer rounded-sm text-xs whitespace-nowrap tabular-nums transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:outline-none"
-          onClick={event => onToggleSimilar(runKey, event.detail > 0)}
-        >
-          {similarOpen ? 'Hide similar' : `+${similarCount} similar`}
-        </button>
-      )}
-      {!compact && (
-        <span className={cn(passThrough, 'ml-auto flex shrink-0 items-center gap-3 pl-2')}>
-          {via && <ActivityVia activity={activity} className="hidden @xl/row:inline" />}
-          {verbLabel && (
-            <span className="border-border text-muted-foreground rounded-sm border px-1.5 text-xs leading-5" data-slot="activity-verb">
-              {verbLabel}
+      {openButton}
+      {actor && (threaded
+        // The mark column stays, empty: the thread's header holds the mark.
+        ? <span aria-hidden className="w-7 shrink-0" />
+        : (
+            <span className={cn(passThrough, 'flex shrink-0')}>
+              <ActivityActor activity={activity} size="lg" interfaceBadge={via} />
             </span>
-          )}
-          {timestamp && <ActivityTime activity={activity} mode={timestamp} className="min-w-7 text-right" />}
-        </span>
-      )}
-      {compact && verbLabel && (
-        <span className={cn(passThrough, 'border-border text-muted-foreground shrink-0 rounded-sm border px-1.5 text-xs leading-5')} data-slot="activity-verb">
-          {verbLabel}
-        </span>
-      )}
+          ))}
+      {/* 20px lines centred on the 28px mark; a long sentence wraps beneath its first line. */}
+      <p className={cn(passThrough, 'min-w-0 flex-1 py-1 text-sm leading-5 [overflow-wrap:anywhere]')}>
+        <ActivitySummaryText activity={activity} links={links} omitActor={threaded} />
+        {via && !threaded && <ActivityVia activity={activity} />}
+        {similarToggle && (
+          <>
+            {' '}
+            <span className="ml-1 inline-flex">{similarToggle}</span>
+          </>
+        )}
+      </p>
+      <span className={cn(passThrough, 'flex h-7 shrink-0 items-center gap-1.5 pl-2')}>
+        {verbLabel && <span className={VERB_CHIP} data-slot="activity-verb">{verbLabel}</span>}
+        {timestamp && <ActivityTime activity={activity} mode={timestamp} className="min-w-8 text-right" />}
+        {expandable && onOpen && (
+          <Icon
+            icon={ChevronDown}
+            size={14}
+            aria-hidden
+            data-slot="activity-item-chevron"
+            className={cn('text-muted-foreground transition-transform duration-150 ease-out motion-reduce:transition-none', selected && 'rotate-180')}
+          />
+        )}
+      </span>
       {filterActions && (
-        <span className={cn('relative -my-1 flex shrink-0 items-center', compact && 'ml-auto')}>
+        <span className="relative -mr-1 flex h-7 shrink-0 items-center">
           <ActivityRowActions activity={activity} />
         </span>
       )}

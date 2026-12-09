@@ -89,6 +89,12 @@ export interface ActivityFeed {
    * and `loadMore` don't set it.
    */
   isFetching: boolean
+  /**
+   * The rows in `activities` belong to an earlier query (other filters,
+   * search or range) while the current one loads: show them as out of date.
+   * A refresh of the same query doesn't set it.
+   */
+  isStale: boolean
   /** The current query's first page failed. Rows from a successful earlier load stay on screen. */
   error: Error | null
   hasMore: boolean
@@ -318,6 +324,7 @@ export function useActivityFeed(options: UseActivityFeedOptions): ActivityFeed {
   const isFetchingMore = current && state.moreLoading
   const loadMoreError = current ? state.moreError : null
   const isLoading = isFetching && !state.loaded
+  const isStale = isFetching && state.loaded && !current
   // One object per actual change, so a context built on it stays memoised.
   return useMemo(() => ({
     activities,
@@ -328,6 +335,7 @@ export function useActivityFeed(options: UseActivityFeedOptions): ActivityFeed {
     announcement: snapshot.announcement,
     isLoading,
     isFetching,
+    isStale,
     error,
     hasMore,
     loadMore,
@@ -347,6 +355,7 @@ export function useActivityFeed(options: UseActivityFeedOptions): ActivityFeed {
     snapshot.announcement,
     isLoading,
     isFetching,
+    isStale,
     error,
     hasMore,
     loadMore,

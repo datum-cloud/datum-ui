@@ -42,8 +42,11 @@ export function makeActivity(partial: {
 
 export const names = (list: readonly Activity[]) => list.map(a => a.metadata.name)
 
-/** A staff activity whose record leaks the person behind it. */
-export function leakyStaffActivity(name = 'leak'): Activity {
+/**
+ * A record from before staff became ordinary users: `actor.type` is still
+ * `staff`. It should read like any other person's change.
+ */
+export function legacyStaffActivity(name = 'legacy'): Activity {
   const a = makeActivity({
     name,
     summary: 'jane@datum.net updated HTTPProxy api for bob@acme.dev',

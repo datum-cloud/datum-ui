@@ -2,7 +2,11 @@ import type { SetActivitySearchParams } from '@datum-cloud/datum-ui/activity'
 import type { ActivityFixtureClientOptions } from '@datum-cloud/datum-ui/activity/fixtures'
 import type { Meta, StoryObj } from 'storybook-react-rsbuild'
 import { Activity, useActivityUrlState } from '@datum-cloud/datum-ui/activity'
-import { createActivityFixtureClient, nextLiveActivityFixture } from '@datum-cloud/datum-ui/activity/fixtures'
+import {
+  createActivityFixtureClient,
+  createActivityThreadFixtures,
+  nextLiveActivityFixture,
+} from '@datum-cloud/datum-ui/activity/fixtures'
 import { Button } from '@datum-cloud/datum-ui/button'
 import { useCallback, useState } from 'react'
 
@@ -63,16 +67,50 @@ export const Explorer: Story = {
     docs: {
       description: {
         story:
-          'The full page. Each row is one sentence: who and what in medium weight, the rest quiet, a compact time '
-          + 'at the right ("3m", "2h", then a date after a week) and a faint "via CLI" when the change didn\'t come '
-          + 'from the console. The toolbar is search, one Filter menu (Action, Resource type, Actor, Interface, each '
-          + 'with Include or Exclude), a live indicator, the time range and a display menu. System activity is hidden '
-          + 'by default: remove the "Hide system activity" chip to see controllers and service accounts, with '
-          + 'repeats folded behind "+N similar". Click a row for its detail.',
+          'The full page, in one centred column. Each row is one sentence: who and what in medium weight, the rest '
+          + 'quiet, wrapping onto a second line when long. Marks are 28px circles, with the interface (CLI, API, '
+          + 'Terraform, MCP) as a badge on the corner and "via CLI" trailing the sentence. Consecutive changes by '
+          + 'one actor through one interface gather under a header as a thread. The time is relative under Today '
+          + 'and the time of day under earlier days. Click a row to open its details in place. The toolbar is one '
+          + 'compact row: search, a Filter button, a live indicator, the time range and a display menu. Filter '
+          + 'opens rule rows (`Where [Actor] [is any of] [Alice, Ben]`, joined by "and") over Action, Resource '
+          + 'type, Actor and Interface; the chips beneath stay the summary. System activity is hidden by default: '
+          + 'remove the "Hide system activity" chip, or turn on "Show system activity" in the display menu, to see '
+          + 'controllers and service accounts, with repeats folded behind "+N similar".',
       },
     },
   },
   render: () => <ExplorerStory />,
+}
+
+function ThreadsStory() {
+  const [client] = useState(() => createActivityFixtureClient({ activities: createActivityThreadFixtures(), liveEveryMs: 0 }))
+  return (
+    <div className="h-screen p-6">
+      <Activity.Root client={client} scope={scope} defaultFilters={{}} defaultSelectedName="act-801" resolveLink={resolveLink}>
+        <Activity.Explorer />
+      </Activity.Root>
+    </div>
+  )
+}
+
+export const Threads: Story = {
+  name: 'Threads and inline details',
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Consecutive changes by the same actor through the same interface become one thread: the actor once, in a '
+          + 'header ("Ben Ortiz via CLI", with the interface as a badge on the avatar), then the events on a rail '
+          + 'beneath it, without the name ("Created ExportPolicy logs-to-grafana"). A thread shows four rows, then '
+          + '"Show N more". Controllers get the Datum mark, and their repeats still fold behind "+N similar" inside '
+          + 'the thread. A single change stays an ordinary row. One row is open here: its details sit in place '
+          + 'beneath it (the exact time, the actor, the interface, the resource, the event id, then the Field / '
+          + 'Before / After table). Click any row, or its chevron, to open another.',
+      },
+    },
+  },
+  render: () => <ThreadsStory />,
 }
 
 function LiveArrivalsStory() {
@@ -147,7 +185,8 @@ export const UrlState: Story = {
         story:
           '`useActivityUrlState()` keeps the filters (search included), time range, grouping and the open detail '
           + 'in the query string. Spread it onto `Activity.Root`. The bar above shows what it writes. The default '
-          + '(system activity hidden) is left out of the URL; removing that chip writes `source=all`.',
+          + '(system activity hidden) is left out of the URL; removing that chip writes `source=all`. Rules made with '
+          + 'the Filter button are written as the lists they stand for (`kinds=Secret`, `not_actors=…`).',
       },
     },
   },

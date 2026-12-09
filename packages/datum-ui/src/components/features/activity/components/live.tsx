@@ -38,7 +38,15 @@ function LiveDot({ status, arrivals }: { status: LiveState, arrivals: number }) 
   return (
     <span aria-hidden className="relative flex size-1.5 shrink-0" data-slot="activity-live-dot">
       {live && <span ref={ringRef} className={cn('absolute inset-0 rounded-full opacity-0', STATES.live.dot)} />}
-      <span ref={dotRef} className={cn('relative size-1.5 rounded-full', STATES[status].dot)} />
+      <span
+        ref={dotRef}
+        className={cn(
+          'relative size-1.5 rounded-full',
+          STATES[status].dot,
+          // Working on it: a slow pulse until the stream is up (still under reduced motion).
+          (status === 'connecting' || status === 'reconnecting') && 'animate-pulse motion-reduce:animate-none',
+        )}
+      />
     </span>
   )
 }
@@ -93,7 +101,7 @@ export function ActivityLiveToggle({ className }: { className?: string }) {
       disabled={!liveAvailable}
       onClick={() => setLive(!live)}
       className={cn(
-        'text-muted-foreground inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs whitespace-nowrap',
+        'text-muted-foreground inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs whitespace-nowrap',
         'transition-colors duration-150 ease-out focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none',
         liveAvailable ? 'hover:text-foreground cursor-pointer' : 'cursor-not-allowed',
         on && 'text-foreground',

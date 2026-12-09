@@ -5,6 +5,7 @@ import {
   cleanDisplayName,
   DISPLAY_NAME_MAX,
   shortActorName,
+  splitLeadingActor,
   summaryDisplayText,
   summarySegments,
 } from '../utils/summary'
@@ -41,7 +42,153 @@ describe('summarySegments', () => {
   })
 })
 
+describe('whole-name matching', () => {
+  /** Segments as [emphasised?, text] pairs. */
+  const marks = (a: ReturnType<typeof makeActivity>) => summarySegments(a).map(s => [s.type === 'link', s.text])
+  /** Only the emphasised texts, in order. */
+  const emphasised = (a: ReturnType<typeof makeActivity>) => summarySegments(a).filter(s => s.type === 'link').map(s => s.text)
+  const workload = (name: string) => ({ marker: name, resource: { kind: 'Workload', name, uid: `wl-${name}` } })
+
+  it('emphasises an instance and its workload whole, not the workload name inside the instance name', () => {
+    const a = makeActivity({
+      name: 'a',
+      kind: 'Instance',
+      resourceName: 'edge-gw-4f2a91c7-gateway-us-east-1-0',
+      summary: 'Instance edge-gw-4f2a91c7-gateway-us-east-1-0 of workload edge-gw-4f2a91c7 in us-east-1 started running',
+      // The server's only link is to the workload.
+      links: [workload('edge-gw-4f2a91c7')],
+    })
+    expect(marks(a)).toEqual([
+      [false, 'Instance '],
+      [true, 'edge-gw-4f2a91c7-gateway-us-east-1-0'],
+      [false, ' of workload '],
+      [true, 'edge-gw-4f2a91c7'],
+      [false, ' in us-east-1 started running'],
+    ])
+    // The instance's span links to the activity's own resource.
+    const [instance, linked] = summarySegments(a).filter(s => s.type === 'link')
+    expect(instance!.link.resource).toBe(a.spec.resource)
+    expect(linked!.link.resource.kind).toBe('Workload')
+  })
+
+  it('skips a marker that is only the start, the end or the middle of a longer name', () => {
+    const prefix = makeActivity({ name: 'p', resourceName: 'other', summary: 'scaled web-eu-1 for workload web', links: [workload('web')] })
+    expect(marks(prefix)).toEqual([[false, 'scaled web-eu-1 for workload '], [true, 'web']])
+
+    const suffix = makeActivity({ name: 's', resourceName: 'other', summary: 'replaced old-web and my_web with web', links: [workload('web')] })
+    expect(marks(suffix)).toEqual([[false, 'replaced old-web and my_web with '], [true, 'web']])
+
+    const middle = makeActivity({ name: 'm', resourceName: 'other', summary: 'moved eu-web-1 next to web', links: [workload('web')] })
+    expect(marks(middle)).toEqual([[false, 'moved eu-web-1 next to '], [true, 'web']])
+
+    // Digits and letters continue a name as well.
+    const digits = makeActivity({ name: 'd', resourceName: 'other', summary: 'web2 and webhook are not web', links: [workload('web')] })
+    expect(marks(digits)).toEqual([[false, 'web2 and webhook are not '], [true, 'web']])
+  })
+
+  it('does not find a domain inside its subdomain', () => {
+    const domain = { marker: 'acme.dev', resource: { kind: 'Domain', name: 'acme.dev', uid: 'd1' } }
+    const a = makeActivity({ name: 'a', resourceName: 'other', summary: 'pointed www.acme.dev and acme.dev.internal at acme.dev', links: [domain] })
+    expect(marks(a)).toEqual([[false, 'pointed www.acme.dev and acme.dev.internal at '], [true, 'acme.dev']])
+  })
+
+  it('matches at the start and end of the summary and before punctuation', () => {
+    const domain = { marker: 'acme.dev', resource: { kind: 'Domain', name: 'acme.dev', uid: 'd1' } }
+    const at = (summary: string) => marks(makeActivity({ name: 'a', resourceName: 'other', summary, links: [domain] }))
+    expect(at('acme.dev was verified')).toEqual([[true, 'acme.dev'], [false, ' was verified']])
+    expect(at('verified acme.dev')).toEqual([[false, 'verified '], [true, 'acme.dev']])
+    // A full stop that ends the sentence is not part of the name.
+    expect(at('verified www.acme.dev, then acme.dev.')).toEqual([[false, 'verified www.acme.dev, then '], [true, 'acme.dev'], [false, '.']])
+    expect(at('verified acme.dev, then waited')).toEqual([[false, 'verified '], [true, 'acme.dev'], [false, ', then waited']])
+    expect(at('verified (acme.dev): ok')).toEqual([[false, 'verified ('], [true, 'acme.dev'], [false, '): ok']])
+    expect(at('verified "acme.dev"/acme.dev')).toEqual([[false, 'verified "'], [true, 'acme.dev'], [false, '"/acme.dev']])
+  })
+
+  it('places the longer of two markers first when one contains the other, and never overlaps them', () => {
+    const a = makeActivity({
+      name: 'a',
+      resourceName: 'other',
+      summary: 'moved web-eu-1 from web to web-eu',
+      links: [workload('web'), workload('web-eu'), workload('web-eu-1')],
+    })
+    expect(marks(a)).toEqual([
+      [false, 'moved '],
+      [true, 'web-eu-1'],
+      [false, ' from '],
+      [true, 'web'],
+      [false, ' to '],
+      [true, 'web-eu'],
+    ])
+  })
+
+  it('takes the first whole occurrence of a repeated marker', () => {
+    const a = makeActivity({ name: 'a', resourceName: 'other', summary: 'web-1 replaced web, and web is ready', links: [workload('web')] })
+    expect(marks(a)).toEqual([[false, 'web-1 replaced '], [true, 'web'], [false, ', and web is ready']])
+  })
+
+  it('falls back to the first occurrence when a marker never stands alone', () => {
+    const a = makeActivity({ name: 'a', resourceName: 'other', summary: 'restarted web-eu-1 and web-us-1', links: [workload('web')] })
+    expect(marks(a)).toEqual([[false, 'restarted '], [true, 'web'], [false, '-eu-1 and web-us-1']])
+  })
+
+  it('emphasises the activity\'s own resource when no link covers it, and only as a whole name', () => {
+    const own = makeActivity({ name: 'o', kind: 'Secret', resourceName: 'tls-cert', summary: 'rotated Secret tls-cert, kept tls-cert-old' })
+    expect(marks(own)).toEqual([[false, 'rotated Secret '], [true, 'tls-cert'], [false, ', kept tls-cert-old']])
+
+    // Never a fallback: a name that only appears inside another is left alone.
+    const inside = makeActivity({ name: 'i', kind: 'Secret', resourceName: 'tls', summary: 'rotated tls-cert' })
+    expect(emphasised(inside)).toEqual([])
+
+    // A link to the same resource already covers it; its other mentions stay plain.
+    const linked = makeActivity({
+      name: 'l',
+      kind: 'HTTPProxy',
+      resourceName: 'api',
+      summary: 'alice updated HTTPProxy api; api is ready',
+      links: [{ marker: 'HTTPProxy api', resource: { kind: 'HTTPProxy', name: 'api' } }],
+    })
+    expect(emphasised(linked)).toEqual(['HTTPProxy api'])
+
+    // A link to something else that happens to span the name: nothing is doubled.
+    const spanned = makeActivity({
+      name: 's',
+      kind: 'Instance',
+      resourceName: 'web-0',
+      summary: 'workload web/web-0 restarted',
+      links: [{ marker: 'web/web-0', resource: { kind: 'Workload', name: 'web' } }],
+    })
+    expect(emphasised(spanned)).toEqual(['web/web-0'])
+  })
+
+  it('still finds the leading actor, so a thread row can drop it', () => {
+    const a = makeActivity({
+      name: 'a',
+      actor: 'compute.datumapis.com/instance-controller',
+      kind: 'Instance',
+      resourceName: 'web-us-east-1-0',
+      summary: 'compute.datumapis.com/instance-controller started Instance web-us-east-1-0 of workload web',
+      links: [workload('web')],
+    })
+    a.spec.actor.type = 'controller'
+    const lead = splitLeadingActor(a)!
+    expect(lead.name).toBe('instance-controller')
+    expect(lead.rest.map(s => [s.type === 'link', s.text])).toEqual([
+      [false, ' started Instance '],
+      [true, 'web-us-east-1-0'],
+      [false, ' of workload '],
+      [true, 'web'],
+    ])
+  })
+})
+
 describe('actor helpers', () => {
+  it('shortens controller names to their last path segment', () => {
+    expect(shortActorName('compute.datumapis.com/instance-controller')).toBe('instance-controller')
+    expect(shortActorName('billing-controller')).toBe('billing-controller')
+    expect(shortActorName('alice@acme.dev')).toBe('alice@acme.dev')
+    expect(shortActorName('group/')).toBe('group')
+  })
+
   it('shortens service accounts and builds initials', () => {
     expect(shortActorName('system:serviceaccount:ci:deployer')).toBe('deployer')
     expect(actorInitials('Alice Nguyen')).toBe('AN')

@@ -9,17 +9,19 @@ export type { ActivityFetch, ActivityHttpClientOptions } from './client'
 export type { ActivityActorProps } from './components/actor'
 export type { ActivityChangesProps } from './components/changes'
 export { useActivity } from './components/context'
-export type { ActivityDetailContentProps, ActivityDetailProps } from './components/detail'
+export type { ActivityDetailContentProps, ActivityDetailProps, ActivityInlineDetailProps } from './components/detail'
 export type { ActivityExplorerProps } from './components/explorer'
 export type { ActivityFeedProps, ActivityFeedViewAll } from './components/feed'
 export type { ActivityFiltersProps } from './components/filters'
 export type { ActivityItemProps } from './components/item'
 export type { ActivityRawObjectProps } from './components/raw-object'
+export type { ActivitySkeletonProps } from './components/states'
 export type { ActivitySummaryProps } from './components/summary'
-export type { ActivityToolbarProps } from './components/toolbar'
+export type { ActivityDisplayOptionsProps, ActivityToolbarProps } from './components/toolbar'
 export type {
   ActivityContextValue,
   ActivityDensity,
+  ActivityDetailMode,
   ActivityFilterControl,
   ActivityFiltersChange,
   ActivityLinkResolver,
@@ -44,6 +46,7 @@ export type {
   SetActivitySearchParams,
   UseActivityUrlStateOptions,
 } from './hooks/use-activity-url-state'
+export { ACTIVITY_SKELETON_DELAY_MS } from './hooks/use-elapsed'
 export { INTERFACE_TYPES } from './types'
 export type {
   ActivityActor,
@@ -82,7 +85,6 @@ export type {
 } from './types'
 // Helpers a host needs to fetch or render on its own. Listed explicitly so
 // internals (the live store, gap-fill, the announcer, test hooks) stay private.
-export { STAFF_DISCLOSURE, STAFF_DISPLAY_NAME } from './utils/actor-kind'
 export type { ActorKind } from './utils/actor-kind'
 export { actorKind, actorTypeLabel } from './utils/actor-kind'
 export { celString } from './utils/cel'
@@ -113,10 +115,11 @@ export {
   actorSecondary,
   cleanDisplayName,
   isUserLink,
+  splitLeadingActor,
   summaryDisplayText,
   summarySegments,
 } from './utils/summary'
-export type { SummarySegment } from './utils/summary'
+export type { LeadingActor, SummarySegment } from './utils/summary'
 export {
   ACTIVITY_PICKER_PRESETS,
   ACTIVITY_TIME_PRESETS,

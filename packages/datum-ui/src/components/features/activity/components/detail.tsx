@@ -4,13 +4,16 @@ import type { ReactNode } from 'react'
 import type { Activity, ResourceRef } from '../types'
 import type { ActivityFilterTarget } from './filter-actions'
 import { useState } from 'react'
+import { useCopyToClipboard } from '../../../../hooks/use-copy-to-clipboard'
 import { cn } from '../../../../utils/cn'
+import { Button } from '../../../base/button'
 import { Sheet } from '../../../base/sheet'
 import { Skeleton } from '../../../base/skeleton'
+import { CopyStateIcon } from '../../_shared'
 import { DateTime } from '../../date-time'
 import { useActivityClock } from '../hooks/use-activity-clock'
-import { actorKind, actorTypeLabel, STAFF_DISCLOSURE, STAFF_DISPLAY_NAME } from '../utils/actor-kind'
-import { compactTimeAgo } from '../utils/compact-time'
+import { actorTypeLabel } from '../utils/actor-kind'
+import { compactTimeAgo, exactTime } from '../utils/compact-time'
 import { INTERFACE_DISCLAIMER, interfaceLabel } from '../utils/interface'
 import { actorLabel, actorSecondary, summaryDisplayText } from '../utils/summary'
 import { ActivityActor } from './actor'
@@ -58,6 +61,55 @@ function Byline({ activity, className }: { activity: Activity, className?: strin
   )
 }
 
+/** What both detail layouts show, worked out once. */
+function detailFacts(activity: Activity, actions: boolean) {
+  const { spec } = activity
+  const source = spec?.source
+  const origin = spec?.origin
+  const sourceText = [
+    origin && (origin.type === 'event' ? 'Kubernetes event' : 'Audit log'),
+    source?.planeType && `${source.planeType} plane`,
+    source?.cluster,
+    source?.region,
+    source?.city,
+  ].filter(Boolean).join(' · ')
+  const actorTargets: ActivityFilterTarget[] = actions && spec?.actor?.name
+    ? [{ field: 'actors', value: spec.actor.name, noun: 'actor' }]
+    : []
+  const resourceTargets: ActivityFilterTarget[] = actions
+    ? [
+        ...(spec?.resource?.kind ? [{ field: 'kinds', value: spec.resource.kind, noun: 'resource type' } as const] : []),
+        ...(spec?.resource?.name ? [{ field: 'names', value: spec.resource.name, noun: 'resource' } as const] : []),
+      ]
+    : []
+  return {
+    origin,
+    sourceText,
+    related: spec?.related ?? [],
+    iface: interfaceLabel(spec?.interface, { forDetail: true }),
+    actorTargets,
+    resourceTargets,
+  }
+}
+
+function Related({ activity, related }: { activity: Activity, related: readonly ResourceRef[] }) {
+  if (related.length === 0)
+    return null
+  return (
+    <section className="flex flex-col gap-2" data-slot="activity-related">
+      <h4 className="text-sm font-medium">Related</h4>
+      <ul className="flex flex-col gap-1.5">
+        {related.map(r => (
+          <li key={r.uid || `${r.kind}/${r.namespace}/${r.name}`} className="flex flex-wrap items-baseline gap-x-2 text-sm">
+            <ActivityResourceName resource={r} activity={activity} />
+            <span className="text-muted-foreground text-xs">{resourceDetails(r)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 export interface ActivityDetailContentProps {
   activity: Activity
   /** Show the "Raw object" section (staff and provider surfaces only). Default false. */
@@ -84,31 +136,8 @@ export function ActivityDetailContent({
   className,
 }: ActivityDetailContentProps) {
   const { mounted } = useActivity()
-  const actions = filterActions ?? mounted.filters
   const { spec } = activity
-  const staff = actorKind(activity) === 'staff'
-  const related = spec?.related ?? []
-  const source = spec?.source
-  const origin = spec?.origin
-  const sourceText = [
-    origin && (origin.type === 'event' ? 'Kubernetes event' : 'Audit log'),
-    source?.planeType && `${source.planeType} plane`,
-    source?.cluster,
-    source?.region,
-    source?.city,
-  ].filter(Boolean).join(' · ')
-  const iface = interfaceLabel(spec?.interface, { forDetail: true })
-
-  // A staff actor can be filtered by role only, never by an identity.
-  const actorTargets: ActivityFilterTarget[] = actions && spec?.actor?.name && (!staff || spec.actor.name === STAFF_DISPLAY_NAME)
-    ? [{ field: 'actors', value: spec.actor.name, noun: 'actor' }]
-    : []
-  const resourceTargets: ActivityFilterTarget[] = actions
-    ? [
-        ...(spec?.resource?.kind ? [{ field: 'kinds', value: spec.resource.kind, noun: 'resource type' } as const] : []),
-        ...(spec?.resource?.name ? [{ field: 'names', value: spec.resource.name, noun: 'resource' } as const] : []),
-      ]
-    : []
+  const { origin, sourceText, related, iface, actorTargets, resourceTargets } = detailFacts(activity, filterActions ?? mounted.filters)
 
   return (
     <div className={cn('flex flex-col gap-5', className)} data-slot="activity-detail-content">
@@ -124,7 +153,6 @@ export function ActivityDetailContent({
           <span className="text-muted-foreground block truncate text-xs">
             {[actorSecondary(activity), actorTypeLabel(activity)].filter(Boolean).join(' · ')}
           </span>
-          {staff && <span className="text-muted-foreground mt-1 block text-xs">{STAFF_DISCLOSURE}</span>}
         </Field>
         {spec?.resource && (
           <Field label="Resource" menu={<ActivityValueMenu label="Filter by this resource" targets={resourceTargets} />}>
@@ -148,22 +176,119 @@ export function ActivityDetailContent({
 
       <ActivityChanges changes={spec?.changes ?? []} />
 
-      {related.length > 0 && (
-        <section className="flex flex-col gap-2" data-slot="activity-related">
-          <h4 className="text-sm font-medium">Related</h4>
-          <ul className="flex flex-col gap-1.5">
-            {related.map(r => (
-              <li key={r.uid || `${r.kind}/${r.namespace}/${r.name}`} className="flex flex-wrap items-baseline gap-x-2 text-sm">
-                <ActivityResourceName resource={r} activity={activity} />
-                <span className="text-muted-foreground text-xs">{resourceDetails(r)}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <Related activity={activity} related={related} />
 
       {rawObject && <ActivityRawObject activity={activity} className="border-t pt-4" />}
     </div>
+  )
+}
+
+function InlineField({ label, menu, children }: { label: string, menu?: ReactNode, children: ReactNode }) {
+  return (
+    // Label beside the value; above it where there is no room for two columns.
+    <div className="relative flex flex-col gap-x-4 sm:flex-row sm:items-start">
+      <dt className="text-muted-foreground shrink-0 text-xs sm:w-24 sm:text-sm">{label}</dt>
+      <dd className="min-w-0 flex-1 break-words max-sm:pr-7">{children}</dd>
+      {menu && <div className="shrink-0 max-sm:absolute max-sm:top-0 max-sm:right-0 sm:-my-0.5">{menu}</div>}
+    </div>
+  )
+}
+
+/** An id in monospace with a button that copies it. */
+function CopyableId({ value, label }: { value: string, label: string }) {
+  const [copied, copy] = useCopyToClipboard()
+  return (
+    <span className="inline-flex max-w-full items-center gap-1">
+      <span className="font-mono text-xs break-all">{value}</span>
+      <Button
+        type="secondary"
+        theme="borderless"
+        size="icon"
+        className="text-muted-foreground hover:text-foreground size-6 shrink-0"
+        aria-label={label}
+        onClick={() => copy(value)}
+      >
+        <CopyStateIcon copied={copied} size={13} />
+      </Button>
+    </span>
+  )
+}
+
+export interface ActivityInlineDetailProps {
+  activity: Activity
+  /** Show the "Raw object" section (staff and provider surfaces only). Default false. */
+  rawObject?: boolean
+  /** A ⋯ menu beside the actor and resource to filter by them. Default: when filters are on screen. */
+  filterActions?: boolean
+  /** For the row's `aria-controls`. */
+  id?: string
+  className?: string
+}
+
+/**
+ * The detail of one activity for showing in place, beneath its row: a
+ * compact list (the exact time with its zone, the actor, the interface, the
+ * resource, where the record came from and its id, with a copy button), then
+ * the field changes, related resources and (opt-in) the raw object. A feed
+ * with `detail="inline"` renders it; the sheet (`Activity.Detail`) shows the
+ * same facts with more room.
+ */
+export function ActivityInlineDetail({ activity, rawObject = false, filterActions, id, className }: ActivityInlineDetailProps) {
+  const { mounted } = useActivity()
+  const now = useActivityClock()
+  const { spec } = activity
+  const { origin, sourceText, related, iface, actorTargets, resourceTargets } = detailFacts(activity, filterActions ?? mounted.filters)
+  const ts = activity.metadata?.creationTimestamp
+  const ago = compactTimeAgo(ts, now)
+  const actorMeta = [actorSecondary(activity), actorTypeLabel(activity)].filter(Boolean).join(' · ')
+
+  return (
+    <section
+      id={id}
+      aria-label="Event details"
+      data-slot="activity-inline-detail"
+      className={cn('animate-in fade-in-0 flex flex-col gap-4 border-l py-1 pl-4 duration-150 ease-out', className)}
+    >
+      <div className="flex flex-col gap-2">
+        <h4 className="text-sm font-medium">Event details</h4>
+        <dl className="flex flex-col gap-1.5 text-sm">
+          {ts && (
+            <InlineField label="Time">
+              <time dateTime={ts} className="tabular-nums">{exactTime(ts)}</time>
+              {ago && <span className="text-muted-foreground">{` (${ago})`}</span>}
+            </InlineField>
+          )}
+          <InlineField label="Actor" menu={<ActivityValueMenu label="Filter by this actor" targets={actorTargets} />}>
+            <span data-slot="activity-detail-actor">{actorLabel(activity)}</span>
+            {actorMeta && <span className="text-muted-foreground">{` · ${actorMeta}`}</span>}
+          </InlineField>
+          {iface && (
+            <InlineField label="Interface">
+              <span data-slot="activity-interface">{iface}</span>
+              <span className="text-muted-foreground">{` · ${INTERFACE_DISCLAIMER}`}</span>
+            </InlineField>
+          )}
+          {spec?.resource && (
+            <InlineField label="Resource" menu={<ActivityValueMenu label="Filter by this resource" targets={resourceTargets} />}>
+              <ActivityResourceName resource={spec.resource} activity={activity} />
+              <span className="text-muted-foreground">{` · ${resourceDetails(spec.resource)}`}</span>
+            </InlineField>
+          )}
+          {sourceText && <InlineField label="Source">{sourceText}</InlineField>}
+          {origin?.id && (
+            <InlineField label="Event ID">
+              <CopyableId value={origin.id} label="Copy event ID" />
+            </InlineField>
+          )}
+        </dl>
+      </div>
+
+      <ActivityChanges changes={spec?.changes ?? []} />
+
+      <Related activity={activity} related={related} />
+
+      {rawObject && <ActivityRawObject activity={activity} />}
+    </section>
   )
 }
 

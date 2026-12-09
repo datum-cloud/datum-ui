@@ -13,7 +13,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../../dropdown'
-import { actorKind, STAFF_DISPLAY_NAME } from '../utils/actor-kind'
 import { actorLabel } from '../utils/summary'
 import { useActivityStable } from './context'
 
@@ -27,8 +26,7 @@ interface Target {
 function targets(activity: Activity): Target[] {
   const out: Target[] = []
   const actor = activity.spec?.actor?.name
-  // A staff actor is offered only under the role name, never an identity.
-  if (actor && (actorKind(activity) !== 'staff' || actor === STAFF_DISPLAY_NAME))
+  if (actor)
     out.push({ field: 'actors', label: 'Actor', value: actor, display: actorLabel(activity) })
   const kind = activity.spec?.resource?.kind
   if (kind)

@@ -1,52 +1,114 @@
 'use client'
 
 import type { LucideIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
 import type { Activity } from '../types'
 import type { ActorKind } from '../utils/actor-kind'
-import { Bot, KeyRound, ShieldCheck } from 'lucide-react'
+import { Bot, Boxes, Braces, KeyRound, Plug, Terminal } from 'lucide-react'
 import { useState } from 'react'
 import { cn } from '../../../../utils/cn'
 import { Avatar, AvatarFallback, AvatarImage } from '../../../base/avatar'
 import { Tooltip } from '../../../base/tooltip'
 import { Icon } from '../../../icons/icon-wrapper'
-import { actorKind, STAFF_DISCLOSURE } from '../utils/actor-kind'
+import { LogoIcon } from '../../logo'
+import { actorKind } from '../utils/actor-kind'
 import { isAvatarBroken, markAvatarBroken } from '../utils/avatar'
+import { INTERFACE_DISCLAIMER, interfaceLabel } from '../utils/interface'
+import { ownValue } from '../utils/own'
 import { actorInitials, actorLabel, actorSecondary } from '../utils/summary'
 
 /** One glyph per non-person actor, all from the same set, same size and tone. */
 const KIND_ICON: Record<Exclude<ActorKind, 'person'>, LucideIcon> = {
-  staff: ShieldCheck,
   serviceaccount: KeyRound,
   system: Bot,
 }
 
 const SIZE = {
   /** Compact rails and one-liners: 16px avatar, 14px glyph. */
-  sm: { box: 'size-4', text: 'text-[8px]', icon: 14 },
-  /** Rows and the detail: 20px avatar, 16px glyph. */
-  md: { box: 'size-5', text: 'text-[9px]', icon: 16 },
+  sm: { box: 'size-4', text: 'text-[8px]', icon: 14, filled: false },
+  /** The detail: 20px avatar, 16px glyph. */
+  md: { box: 'size-5', text: 'text-[9px]', icon: 16, filled: false },
+  /** Feed rows: a 28px column where every mark is a circle, so the left edge lines up. */
+  lg: { box: 'size-7', text: 'text-[11px]', icon: 14, filled: true },
 } as const
+
+/** A glyph per interface worth a badge. The console is the default and a controller is the actor itself: neither gets one. */
+const INTERFACE_ICON: Partial<Record<string, LucideIcon>> = {
+  cli: Terminal,
+  api: Braces,
+  terraform: Boxes,
+  mcp: Plug,
+}
+
+/**
+ * How the change was made, as a small badge for an avatar's corner: CLI,
+ * API, Terraform or MCP. Nothing for the console, a controller or an
+ * unknown interface. The interface is client-reported, and the tooltip says
+ * so.
+ */
+export function ActivityInterfaceBadge({ activity, className }: { activity: Activity, className?: string }) {
+  const iface = activity.spec?.interface
+  // Own keys only: the type is whatever the client reported ("toString", say).
+  const glyph = iface?.type ? ownValue(INTERFACE_ICON, iface.type) : undefined
+  const label = interfaceLabel({ type: iface?.type ?? 'unknown' })
+  if (!glyph || !label)
+    return null
+  const detail = interfaceLabel(iface)
+  return (
+    <Tooltip
+      side="top"
+      message={(
+        <span className="flex flex-col gap-0.5">
+          <span className="font-medium">{detail}</span>
+          <span>{INTERFACE_DISCLAIMER}</span>
+        </span>
+      )}
+    >
+      <span
+        role="img"
+        aria-label={label}
+        data-slot="activity-interface-badge"
+        data-interface={iface?.type}
+        className={cn(
+          'bg-background text-foreground ring-border pointer-events-auto relative flex size-4 items-center justify-center rounded-full ring-1',
+          className,
+        )}
+      >
+        <Icon icon={glyph} size={10} aria-hidden />
+      </span>
+    </Tooltip>
+  )
+}
 
 export interface ActivityActorProps {
   activity: Activity
-  /** `md` (20px) for rows, `sm` (16px) for compact rails and one-liners. Default `md`. */
-  size?: 'sm' | 'md'
+  /** `lg` (28px, every mark a circle) for feed rows, `md` (20px) for the detail, `sm` (16px) for compact rails and one-liners. Default `md`. */
+  size?: 'sm' | 'md' | 'lg'
+  /** Overlay the interface (CLI, API, Terraform, MCP) on the mark's corner. Default false. */
+  interfaceBadge?: boolean
   /** Show the display name beside the mark. Default false. */
   showName?: boolean
-  /** Name and email (or the staff disclosure) on hover. Off when an enclosing element has a tooltip. Default true. */
+  /** Name and email (or the full name behind a short one) on hover. Off when an enclosing element has a tooltip. Default true. */
   tooltip?: boolean
   className?: string
 }
 
 /**
  * The actor's mark, optionally with the name. People get their avatar
- * (initials while it loads, or if it fails). Everyone else gets one quiet
- * glyph on no background: a shield for Datum staff (always "Datum Support",
- * with the staff-access disclosure in the tooltip and for screen readers), a
- * key for service accounts, a bot for automation. Failed image URLs are
- * remembered for the session so other rows don't retry them.
+ * (initials while it loads, or if it fails). Everyone else gets one glyph: a
+ * key for service accounts, a bot for automation. At `lg` the glyph sits in a
+ * filled circle the size of an avatar, and automation shows the Datum mark,
+ * since it is the platform acting. Failed image URLs are remembered for the session so other
+ * rows don't retry them.
  */
-export function ActivityActor({ activity, size = 'md', showName = false, tooltip = true, className }: ActivityActorProps) {
+export function ActivityActor({
+  activity,
+  size = 'md',
+  interfaceBadge = false,
+  showName = false,
+  tooltip = true,
+  className,
+}: ActivityActorProps) {
   const label = actorLabel(activity)
   const kind = actorKind(activity)
   const secondary = actorSecondary(activity)
@@ -83,42 +145,47 @@ export function ActivityActor({ activity, size = 'md', showName = false, tooltip
           aria-hidden
           data-slot="activity-actor-mark"
           data-kind={kind}
-          className={cn('text-muted-foreground flex shrink-0 items-center justify-center', dims.box)}
+          className={cn(
+            'flex shrink-0 items-center justify-center',
+            dims.box,
+            !dims.filled && 'text-muted-foreground',
+            dims.filled && 'rounded-full',
+            dims.filled && (kind === 'system' ? 'bg-foreground text-background' : 'bg-foreground/10 text-foreground'),
+          )}
         >
-          <Icon icon={KIND_ICON[kind]} size={dims.icon} />
+          {dims.filled && kind === 'system'
+            ? <LogoIcon decorative className="size-3.5 [&_path]:fill-current" />
+            : <Icon icon={KIND_ICON[kind]} size={dims.icon} />}
         </span>
       )
 
-  const content = (
+  const named = (
     <span
-      className={cn('inline-flex min-w-0 shrink-0 items-center gap-2', tooltip && 'pointer-events-auto relative', className)}
+      className={cn('inline-flex min-w-0 shrink-0 items-center gap-2', tooltip && 'pointer-events-auto relative', !interfaceBadge && className)}
       data-slot="activity-actor"
     >
       {mark}
-      {/* Staff access is disclosed to everyone, not only on hover. */}
-      {kind === 'staff' && <span className="sr-only">Staff access. </span>}
       {showName && <span className="truncate">{label}</span>}
     </span>
   )
-
-  if (!tooltip)
-    return content
-
-  const message = kind === 'staff'
+  // The badge is a sibling of the mark, not inside it, so each has its own tooltip.
+  const wrap = (node: ReactNode) => interfaceBadge
     ? (
-        <span className="flex max-w-64 flex-col gap-1">
-          <span className="font-medium">
-            {label}
-            {' · Staff access'}
-          </span>
-          <span>{STAFF_DISCLOSURE}</span>
+        <span className={cn('relative inline-flex shrink-0', className)}>
+          {node}
+          <ActivityInterfaceBadge activity={activity} className="absolute -bottom-1 -left-1.5" />
         </span>
       )
-    : secondary ? `${label} · ${secondary}` : label
+    : node
 
-  return (
+  if (!tooltip)
+    return wrap(named)
+
+  const message = secondary ? `${label} · ${secondary}` : label
+
+  return wrap(
     <Tooltip message={message} side="top">
-      {content}
-    </Tooltip>
+      {named}
+    </Tooltip>,
   )
 }

@@ -1,7 +1,7 @@
 import type { Activity as ActivityRecord } from './types'
 import { ActivityActor } from './components/actor'
 import { ActivityChanges } from './components/changes'
-import { ActivityDetail, ActivityDetailContent } from './components/detail'
+import { ActivityDetail, ActivityDetailContent, ActivityInlineDetail } from './components/detail'
 import { ActivityExplorer } from './components/explorer'
 import { ActivityFeed } from './components/feed'
 import { ActivityActiveFilters, ActivityFilterControls, ActivityTimeRange } from './components/filters'
@@ -9,6 +9,7 @@ import { ActivityItem } from './components/item'
 import { ActivityLiveStatus, ActivityLiveToggle } from './components/live'
 import { ActivityRawObject } from './components/raw-object'
 import { ActivityRoot } from './components/root'
+import { ActivitySkeleton } from './components/states'
 import { ActivitySummary } from './components/summary'
 import { ActivityDisplayOptions, ActivityGroupToggle, ActivitySearch, ActivityToolbar } from './components/toolbar'
 import { ActivityViewAll } from './components/view-all'
@@ -48,6 +49,8 @@ export const Activity = {
   Summary: ActivitySummary,
   Detail: ActivityDetail,
   DetailContent: ActivityDetailContent,
+  InlineDetail: ActivityInlineDetail,
   Changes: ActivityChanges,
   RawObject: ActivityRawObject,
+  Skeleton: ActivitySkeleton,
 } as const
