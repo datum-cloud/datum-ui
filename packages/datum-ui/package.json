@@ -237,6 +237,11 @@
       "types": "./dist/components/features/activity/fixtures/index.d.ts",
       "default": "./dist/activity/fixtures/index.mjs"
     },
+    "./filter-builder": {
+      "source": "./src/components/features/filter-builder/index.ts",
+      "types": "./dist/components/features/filter-builder/index.d.ts",
+      "default": "./dist/filter-builder/index.mjs"
+    },
     "./tabs": {
       "source": "./src/components/base/tabs/index.ts",
       "types": "./dist/components/base/tabs/index.d.ts",

@@ -83,6 +83,7 @@ export const manifest = [
   { subpath: './logs/fixtures', source: './src/components/features/logs/fixtures/index.ts' },
   { subpath: './activity', source: './src/components/features/activity/index.ts' },
   { subpath: './activity/fixtures', source: './src/components/features/activity/fixtures/index.ts' },
+  { subpath: './filter-builder', source: './src/components/features/filter-builder/index.ts' },
   { subpath: './tabs', source: './src/components/base/tabs/index.ts' },
   { subpath: './textarea', source: './src/components/base/textarea/index.ts' },
   { subpath: './tooltip', source: './src/components/base/tooltip/index.ts' },
