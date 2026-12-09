@@ -465,3 +465,43 @@ export const PlanApplying: Story = { name: 'Plan card: applying', render: () => 
 export const PlanApplied: Story = { name: 'Plan card: applied', render: () => <PlanHarness status="applied" /> }
 export const PlanFailed: Story = { name: 'Plan card: not applied', render: () => <PlanHarness status="failed" /> }
 export const PlanExpired: Story = { name: 'Plan card: expired', render: () => <PlanHarness status="pending" expiresAt="2020-01-01T00:00:00Z" /> }
+
+/** Turns that did not finish: one stopped part-way, one that failed with no answer. */
+function TurnStatusHarness() {
+  const htmlByUserMsgIndexRef = useRef<string[]>(['<p>Summarize recent activity in this project.</p>', '<p>Deploy orders-api.</p>'])
+  const bottomRef = useRef<HTMLDivElement | null>(null)
+  const userScrolledUpRef = useRef(false)
+  const noop = () => {}
+  const messages = [
+    { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'Summarize recent activity in this project.' }] },
+    {
+      id: 'a1',
+      role: 'assistant',
+      metadata: { status: 'interrupted' },
+      parts: [{ type: 'text', text: 'In the last week, three workloads were updated and one' }],
+    },
+    { id: 'u2', role: 'user', parts: [{ type: 'text', text: 'Deploy orders-api.' }] },
+    { id: 'a2', role: 'assistant', metadata: { status: 'failed' }, parts: [] },
+  ] as unknown as ChatSummary['messages']
+
+  return (
+    <div className="border-border flex h-[480px] w-full flex-col overflow-hidden rounded-lg border">
+      <AssistantConfigProvider config={{ ...STORY_CONFIG, modelSelector: false }}>
+        <ConversationView
+          density="compact"
+          messages={messages}
+          status="ready"
+          htmlByUserMsgIndex={htmlByUserMsgIndexRef}
+          containerRef={noop}
+          bottomRef={bottomRef}
+          userScrolledUpRef={userScrolledUpRef}
+          footer={(
+            <PromptCard density="compact" editor={null} isReady canRetry={false} onSend={noop} onStop={noop} onRetry={noop} modelId="" effortId="high" onModelChange={noop} onEffortChange={noop} />
+          )}
+        />
+      </AssistantConfigProvider>
+    </div>
+  )
+}
+
+export const TurnStatus: Story = { name: 'Turn status: stopped and failed', render: () => <TurnStatusHarness /> }

@@ -33,6 +33,28 @@ export type AssistantConfig = CoreAssistantConfig<ReactNode>
  */
 export type ConversationDensity = 'default' | 'compact'
 
+/**
+ * How the turn behind an assistant message ended. `interrupted` was stopped
+ * or cut off and `failed` ended in an error. Both keep whatever partial
+ * answer arrived.
+ */
+export type AssistantTurnStatus = 'completed' | 'interrupted' | 'failed'
+
+/**
+ * What the workspace reads from an assistant message's `metadata`. A message
+ * with no `status` reads as completed, so hosts that never set it render as
+ * before.
+ */
+export interface AssistantMessageMetadata {
+  status?: AssistantTurnStatus
+}
+
+/** The status of the turn behind `msg`, from its metadata; `completed` when unset or unknown. */
+export function turnStatusOf(msg: { metadata?: unknown }): AssistantTurnStatus {
+  const status = (msg.metadata as AssistantMessageMetadata | undefined)?.status
+  return status === 'interrupted' || status === 'failed' ? status : 'completed'
+}
+
 /** The message part type that carries a pick-one question (see {@link AssistantChoicesData}). */
 export const CHOICES_PART_TYPE = 'data-choices'
 
