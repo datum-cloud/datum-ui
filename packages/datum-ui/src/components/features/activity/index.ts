@@ -91,6 +91,7 @@ export { celString } from './utils/cel'
 export { changeLabel } from './utils/change-label'
 export { COLLAPSE_WINDOW_MS, collapseRuns, limitByRows } from './utils/collapse'
 export type { ActivityCollapseMode, CollapsedActivityRow } from './utils/collapse'
+export type { ActivityCurrentUser } from './utils/current-user'
 export {
   ACTIVITY_FACET_PATHS,
   activityFilterCount,

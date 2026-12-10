@@ -6,8 +6,19 @@
 import type { Activity, ActivityLiveStatus } from '../types'
 import { activityIdentity, activityTime, createAnnouncer } from './live'
 
-/** Most streamed items kept beside the fetched pages. */
+/**
+ * Streamed items kept beside the fetched pages before the feed re-anchors:
+ * past this, `overflowed` asks the feed to refetch page 1 and `rebase` the
+ * buffer onto it, so the newest rows come from a page with a continue token
+ * and "Load more" carries on from them.
+ */
 export const MAX_STREAMED = 500
+/**
+ * Hard cap while a re-anchor is pending (or keeps failing). Evicting here
+ * would leave a hole between the streamed rows and the fetched pages, so it
+ * is well above MAX_STREAMED and only bounds memory.
+ */
+export const MAX_STREAMED_HARD = MAX_STREAMED * 2
 
 export interface ActivityLiveSnapshot {
   status: ActivityLiveStatus
@@ -24,6 +35,17 @@ export interface ActivityLiveSnapshot {
   arrivals: number
   /** Latest polite live-region text. */
   announcement: string
+  /** The buffer passed MAX_STREAMED: the feed should refetch page 1 and `rebase`. */
+  overflowed: boolean
+}
+
+/** What a fresh first page covers, for `rebase`. */
+export interface ActivityLiveRebaseContext {
+  isFetched: (id: string) => boolean
+  /** creationTimestamp (ms) of the oldest item on the page; -Infinity when empty. */
+  oldestFetched: number
+  /** The page is the last one. */
+  complete: boolean
 }
 
 export interface ActivityLiveAddContext {
@@ -55,6 +77,7 @@ function initial(): ActivityLiveSnapshot {
     fresh: EMPTY_MAP,
     arrivals: 0,
     announcement: '',
+    overflowed: false,
   }
 }
 
@@ -80,10 +103,10 @@ export function createActivityLiveStore() {
     /** New query: forget streamed, deleted, held and fresh items. */
     reset(status: ActivityLiveStatus) {
       if (status === snapshot.status && snapshot.streamed.length === 0 && snapshot.deleted.size === 0
-        && snapshot.held.size === 0 && snapshot.fresh.size === 0 && snapshot.error === null) {
+        && snapshot.held.size === 0 && snapshot.fresh.size === 0 && snapshot.error === null && !snapshot.overflowed) {
         return
       }
-      set({ status, error: null, streamed: [], deleted: EMPTY_SET, held: EMPTY_SET, fresh: EMPTY_MAP })
+      set({ status, error: null, streamed: [], deleted: EMPTY_SET, held: EMPTY_SET, fresh: EMPTY_MAP, overflowed: false })
     },
 
     setStatus(status: ActivityLiveStatus, error?: Error | null) {
@@ -93,8 +116,9 @@ export function createActivityLiveStore() {
     },
 
     /**
-     * Keep new items (skipping known and already-fetched ones, capping the
-     * buffer) and classify them by where they'd land:
+     * Keep new items (skipping known and already-fetched ones; past
+     * MAX_STREAMED the snapshot is marked `overflowed`) and classify them by
+     * where they'd land:
      * - newer than the top row: shown at once, or held behind "N new";
      * - older than the top row but inside the loaded window (newer than the
      *   oldest loaded row, or anywhere once there are no more pages): a late
@@ -129,7 +153,7 @@ export function createActivityLiveStore() {
       if (kept.length === 0)
         return
       const next = [...kept, ...snapshot.streamed]
-      const streamed = next.length > MAX_STREAMED ? next.slice(0, MAX_STREAMED) : next
+      const streamed = next.length > MAX_STREAMED_HARD ? next.slice(0, MAX_STREAMED_HARD) : next
       const held = context.hold && top.length ? new Set([...snapshot.held, ...top]) : snapshot.held
       const shown = context.hold ? late : [...top, ...late]
       set({
@@ -137,11 +161,37 @@ export function createActivityLiveStore() {
         held,
         ...(shown.length ? { fresh: new Map(shown.map((id, i) => [id, i])) } : {}),
         arrivals: snapshot.arrivals + 1,
+        overflowed: streamed.length > MAX_STREAMED,
       })
       if (context.hold && top.length)
         announcer.announce(top.length, ' available above')
       if (shown.length)
         announcer.announce(shown.length)
+    },
+
+    /**
+     * A fresh first page landed after `overflowed`: keep only streamed items
+     * it doesn't cover (newer arrivals, and late items inside its window, or
+     * all of them when it is the last page). Older ones are left to paging,
+     * which now continues from this page. Held ids that no longer exist are
+     * dropped.
+     */
+    rebase(context: ActivityLiveRebaseContext) {
+      const streamed = snapshot.streamed.filter((item) => {
+        const id = activityIdentity(item)
+        return !!id && !context.isFetched(id) && (context.complete || activityTime(item) >= context.oldestFetched)
+      })
+      const kept = new Set(streamed.map(activityIdentity))
+      const held = snapshot.held.size
+        ? new Set([...snapshot.held].filter(id => kept.has(id) || context.isFetched(id)))
+        : snapshot.held
+      set({ streamed, held: held.size ? held : EMPTY_SET, overflowed: false })
+    },
+
+    /** The re-anchoring refetch failed: the next arrival past the cap asks again. */
+    clearOverflow() {
+      if (snapshot.overflowed)
+        set({ overflowed: false })
     },
 
     remove(id: string) {

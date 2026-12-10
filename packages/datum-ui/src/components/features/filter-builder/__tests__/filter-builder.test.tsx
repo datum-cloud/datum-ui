@@ -88,6 +88,21 @@ describe('filter builder', () => {
     expect(last(onChange).rules).toEqual([rule('r1', 'name', 'contains', 'b')])
   })
 
+  it('sizes the trigger and its clear button: 28px by default, 36px with size="small"', () => {
+    const applied: FilterRuleSet = { conjunction: 'and', rules: [rule('r1', 'name', 'contains', 'a')] }
+    const clearButton = () => screen.getByRole('button', { name: 'Clear filters' })
+    const { unmount } = render(<Harness initial={applied} />)
+    expect(trigger()).toHaveClass('h-7')
+    expect(clearButton()).toHaveClass('size-7')
+    unmount()
+
+    render(<Harness initial={applied} size="small" />)
+    expect(trigger()).toHaveClass('h-9')
+    expect(trigger()).not.toHaveClass('h-7')
+    expect(clearButton()).toHaveClass('size-9')
+    expect(clearButton()).not.toHaveClass('size-7')
+  })
+
   it('counts only complete rules on the button', async () => {
     const user = userEvent.setup()
     render(<Harness />)

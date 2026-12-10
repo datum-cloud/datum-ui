@@ -170,7 +170,8 @@ describe('whole-name matching', () => {
       links: [workload('web')],
     })
     a.spec.actor.type = 'controller'
-    const lead = splitLeadingActor(a)!
+    expect(splitLeadingActor(a)!.name).toBe('Datum')
+    const lead = splitLeadingActor(a, undefined, { systemDetails: true })!
     expect(lead.name).toBe('instance-controller')
     expect(lead.rest.map(s => [s.type === 'link', s.text])).toEqual([
       [false, ' started Instance '],

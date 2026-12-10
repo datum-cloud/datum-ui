@@ -5,17 +5,19 @@ import type { ReactNode } from 'react'
 import type { Activity } from '../types'
 import type { ActorKind } from '../utils/actor-kind'
 import { Bot, Boxes, Braces, KeyRound, Plug, Terminal } from 'lucide-react'
-import { useState } from 'react'
+import { use, useState } from 'react'
 import { cn } from '../../../../utils/cn'
 import { Avatar, AvatarFallback, AvatarImage } from '../../../base/avatar'
 import { Tooltip } from '../../../base/tooltip'
 import { Icon } from '../../../icons/icon-wrapper'
 import { LogoIcon } from '../../logo'
-import { actorKind } from '../utils/actor-kind'
+import { actorKind, SYSTEM_ACTOR_DESCRIPTION } from '../utils/actor-kind'
 import { isAvatarBroken, markAvatarBroken } from '../utils/avatar'
-import { INTERFACE_DISCLAIMER, interfaceLabel } from '../utils/interface'
+import { isHttpsUrl } from '../utils/href'
+import { INTERFACE_DISCLAIMER, interfaceLabel, interfaceName } from '../utils/interface'
 import { ownValue } from '../utils/own'
 import { actorInitials, actorLabel, actorSecondary } from '../utils/summary'
+import { ActivityStableContext } from './context'
 
 /** One glyph per non-person actor, all from the same set, same size and tone. */
 const KIND_ICON: Record<Exclude<ActorKind, 'person'>, LucideIcon> = {
@@ -109,10 +111,16 @@ export function ActivityActor({
   tooltip = true,
   className,
 }: ActivityActorProps) {
-  const label = actorLabel(activity)
+  // Optional, so the mark also works outside Root.
+  const showSystemDetails = use(ActivityStableContext)?.showSystemDetails ?? false
+  const display = { systemDetails: showSystemDetails }
+  const label = actorLabel(activity, display)
   const kind = actorKind(activity)
-  const secondary = actorSecondary(activity)
-  const url = (kind === 'person' && activity.spec?.actor?.avatarUrl?.trim()) || undefined
+  // Automation says what it was, not which controller, unless staff asked.
+  const secondary = kind === 'system' && !showSystemDetails ? SYSTEM_ACTOR_DESCRIPTION : actorSecondary(activity, display)
+  // Only an absolute https: URL is loaded; anything else shows initials.
+  const avatarUrl = kind === 'person' ? activity.spec?.actor?.avatarUrl?.trim() : undefined
+  const url = isHttpsUrl(avatarUrl) ? avatarUrl : undefined
   // Keyed by URL, so a row whose actor changes gets a fresh attempt.
   const [failedUrl, setFailedUrl] = useState<string>()
   const showImage = !!url && failedUrl !== url && !isAvatarBroken(url)
@@ -187,5 +195,42 @@ export function ActivityActor({
     <Tooltip message={message} side="top">
       {named}
     </Tooltip>,
+  )
+}
+
+/**
+ * How the change was made, as a quiet tag beside a row's time: the interface's
+ * glyph and short name ("CLI", "API", "MCP", "Terraform"), with the client and
+ * the "not verified" note on hover. Nothing for the console (the default), a
+ * controller or an unknown interface.
+ */
+export function ActivityInterfaceTag({ activity, className }: { activity: Activity, className?: string }) {
+  const iface = activity.spec?.interface
+  const glyph = iface?.type ? ownValue(INTERFACE_ICON, iface.type) : undefined
+  const name = iface?.type ? interfaceName(iface.type) : undefined
+  if (!glyph || !name)
+    return null
+  return (
+    <Tooltip
+      side="top"
+      message={(
+        <span className="flex flex-col gap-0.5">
+          <span className="font-medium">{interfaceLabel(iface)}</span>
+          <span>{INTERFACE_DISCLAIMER}</span>
+        </span>
+      )}
+    >
+      <span
+        data-slot="activity-interface-tag"
+        data-interface={iface?.type}
+        className={cn('text-muted-foreground pointer-events-auto relative inline-flex shrink-0 cursor-default items-center gap-1 text-xs whitespace-nowrap', className)}
+      >
+        <Icon icon={glyph} size={12} aria-hidden />
+        <span>
+          <span className="sr-only">via </span>
+          {name}
+        </span>
+      </span>
+    </Tooltip>
   )
 }

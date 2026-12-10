@@ -8,6 +8,7 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Activity } from '../activity'
+import { ActivityApiError } from '../client/errors'
 import { createActivityFixtureClient, createActivityFixtures, nextLiveActivityFixture } from '../fixtures'
 import { useActivityUrlState } from '../hooks/use-activity-url-state'
 import { legacyStaffActivity, makeActivity } from './helpers'
@@ -467,12 +468,14 @@ describe('activity filters', () => {
 
   it('applies "Only this" from the row menu', async () => {
     const user = userEvent.setup()
+    // With system details, so the first (automated) row offers its actor.
     renderRoot(
       <>
         <Activity.Filters />
         <Activity.ActiveFilters />
         <Activity.Feed />
       </>,
+      { showSystemDetails: true },
     )
     await waitForRows()
     await user.click(screen.getAllByRole('button', { name: 'Filter by this activity' })[0]!)
@@ -725,8 +728,10 @@ describe('review regressions', () => {
       { defaultFilters: { actors: ['constructor'], verbs: ['toString' as never] } },
       fixtureClient({ activities: [odd, proto] }),
     )
-    expect(await screen.findByText(/via constructor/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Remove actor constructor/ })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /Remove actor constructor/ })).toBeInTheDocument()
+    await waitFor(() => expect(document.querySelectorAll('article[data-activity]').length).toBeGreaterThan(0))
+    // Interfaces it doesn't know get no tag rather than a made-up one.
+    expect(document.querySelector('[data-slot="activity-interface-tag"]')).toBeNull()
   })
 
   it('names each row once: the open button carries the summary, the article doesn\'t', async () => {
@@ -774,24 +779,26 @@ describe('redesign', () => {
     return a
   }
 
-  it('renders a row as one sentence with a compact time, a quiet trailing "via" and the interface on the mark', async () => {
+  it('renders a row as one sentence with a compact time, the interface tagged beside it and on the mark', async () => {
     const consoleRow = makeActivity({ name: 'console', timestamp: minutesAgo(125), actor: 'bob@acme.dev' })
     consoleRow.spec.interface = { type: 'console' }
     renderRoot(<Activity.Feed />, {}, fixtureClient({ activities: [cliActivity(), consoleRow] }))
     await waitForRows()
     const row = document.querySelector<HTMLElement>('article[data-activity="cli"]')!
-    // The interface trails the sentence instead of sitting in the time column.
-    expect(row.querySelector('p')!.textContent).toBe('Alice Nguyen updated HTTPProxy api via CLI')
+    // The sentence is only the sentence; the interface is a tag beside the time.
+    expect(row.querySelector('p')!.textContent).toBe('Alice Nguyen updated HTTPProxy api')
     expect(row.querySelector('p')!.className).not.toMatch(/truncate/)
     expect(within(row).getByText('3m')).toBeInTheDocument()
-    expect(within(row).getByText('via CLI')).toHaveAttribute('data-slot', 'activity-via')
+    const tag = row.querySelector<HTMLElement>('[data-slot="activity-interface-tag"]')!
+    expect(tag).toHaveAttribute('data-interface', 'cli')
+    expect(tag.textContent).toBe('via CLI')
     expect(within(row).getByRole('img', { name: 'via CLI' })).toHaveAttribute('data-interface', 'cli')
     // No second line of metadata.
     expect(row.textContent).not.toMatch(/ns\/default|System|Human/)
 
     const other = document.querySelector<HTMLElement>('article[data-activity="console"]')!
     expect(within(other).getByText('2h')).toBeInTheDocument()
-    expect(other.querySelector('[data-slot="activity-via"]')).toBeNull()
+    expect(other.querySelector('[data-slot="activity-interface-tag"]')).toBeNull()
     expect(within(other).queryByRole('img')).toBeNull()
   })
 
@@ -844,6 +851,37 @@ describe('redesign', () => {
     await user.click(toggle)
     expect(screen.getByRole('button', { name: 'Paused', pressed: false })).toBeInTheDocument()
     await waitFor(() => expect(client.watchers).toBe(0))
+  })
+
+  it('hides the indicator where live can\'t work: a person\'s own activity', async () => {
+    renderRoot(
+      <>
+        <Activity.LiveToggle />
+        <Activity.Feed />
+      </>,
+      { defaultLive: true, scope: { type: 'user', userId: 'u1' } },
+    )
+    await waitForRows()
+    expect(screen.queryByRole('button', { name: /^(Live|Paused)/ })).not.toBeInTheDocument()
+  })
+
+  it('hides the indicator and status once the server refuses the stream', async () => {
+    const client = fixtureClient()
+    client.watch = async function* () {
+      throw new ActivityApiError(403, 'cannot watch resource "activities"')
+    }
+    renderRoot(
+      <>
+        <Activity.LiveToggle />
+        <Activity.LiveStatus />
+        <Activity.Feed />
+      </>,
+      { defaultLive: true },
+      client,
+    )
+    await waitForRows()
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^(Live|Paused)/ })).not.toBeInTheDocument())
+    expect(document.querySelector('[data-slot="activity-live-status"]')).toBeNull()
   })
 
   it('groups by resource from the display options menu', async () => {
@@ -1010,7 +1048,7 @@ describe('threads', () => {
     expect(article('alone').closest('[data-slot="activity-thread"]')).toBeNull()
     expect(sentence('alone').textContent).toBe('alice@acme.dev updated Deployment web')
     expect(article('alone').querySelector('[data-slot="activity-actor-mark"]')).not.toBeNull()
-    expect(sentence('c1').textContent).toBe('gateway-controller updated HTTPProxy api status to Ready')
+    expect(sentence('c1').textContent).toBe('Datum updated HTTPProxy api status to Ready')
     // Automation wears the same round mark as everyone else.
     expect(article('c1').querySelector('[data-slot="activity-actor-mark"]')).toHaveAttribute('data-kind', 'system')
     expect(article('c1').querySelector('[data-slot="activity-actor-mark"]')!.className).toMatch(/rounded-full/)
@@ -1056,12 +1094,12 @@ describe('threads', () => {
     renderRoot(<Activity.Feed />, {}, fixtureClient({ activities }))
     await waitForRows()
     const thread = document.querySelector<HTMLElement>('[data-slot="activity-thread"]')!
-    expect(thread.querySelector('[data-slot="activity-thread-header"] p')!.textContent).toBe('gateway-controller')
+    expect(thread.querySelector('[data-slot="activity-thread-header"] p')!.textContent).toBe('Datum')
     expect(within(thread).getAllByRole('article').map(a => a.getAttribute('data-activity'))).toEqual(['c1', 'c4'])
-    expect(sentence('c1').textContent).toMatch(/^gateway-controller Updated HTTPProxy api status to Ready\s*\+2 similar$/)
+    expect(sentence('c1').textContent).toMatch(/^Datum Updated HTTPProxy api status to Ready\s*\+2 similar$/)
     await user.click(within(thread).getByRole('button', { name: '+2 similar' }))
     expect(within(thread).getAllByRole('article')).toHaveLength(4)
-    expect(sentence('c2').textContent).toBe('gateway-controller Updated HTTPProxy api status to Ready')
+    expect(sentence('c2').textContent).toBe('Datum Updated HTTPProxy api status to Ready')
   })
 
   it('names the tenant in a thread header only when the rows span more than one', async () => {
@@ -1088,7 +1126,8 @@ describe('threads', () => {
     const flat = renderRoot(<Activity.Feed threads={false} />, {}, fixtureClient({ activities }))
     await waitForRows()
     expect(document.querySelector('[data-slot="activity-thread"]')).toBeNull()
-    expect(sentence('b1').textContent).toBe('Ben Ortiz created Secret one via CLI')
+    expect(sentence('b1').textContent).toBe('Ben Ortiz created Secret one')
+    expect(document.querySelector('article[data-activity="b1"] [data-slot="activity-interface-tag"]')).not.toBeNull()
     flat.unmount()
 
     const compact = renderRoot(<Activity.Feed density="compact" />, {}, fixtureClient({ activities }))
@@ -1322,7 +1361,7 @@ describe('actor names', () => {
     return a
   }
 
-  it('shows a controller by its short name in threads, and its whole instance and workload names in bold', async () => {
+  it('shows a controller as Datum in threads, and its whole instance and workload names in bold', async () => {
     const resolveLink = vi.fn(({ resource }: { resource: { kind: string, name: string } }) => ({ href: `/${resource.kind.toLowerCase()}/${resource.name}` }))
     renderRoot(
       <Activity.Feed />,
@@ -1331,8 +1370,8 @@ describe('actor names', () => {
     )
     await waitForRows()
     const header = document.querySelector<HTMLElement>('[data-slot="activity-thread-header"]')!
-    expect(header.querySelector('p')!.textContent).toBe('instance-controller')
-    expect(document.body.textContent).not.toContain('compute.datumapis.com/instance-controller')
+    expect(header.querySelector('p')!.textContent).toBe('Datum')
+    expect(document.body.textContent).not.toContain('instance-controller')
 
     // The instance (the activity's own resource) and the workload (the link) are each one whole link.
     const row = document.querySelector<HTMLElement>('article[data-activity="i1"]')!
@@ -1343,10 +1382,27 @@ describe('actor names', () => {
     expect(row.querySelector('p')!.textContent).toBe('Instance web-us-east-1-0 of workload web in us-east-1 started running')
   })
 
-  it('keeps the full name in the details and as the filter value, under the short label', async () => {
+  it('never names the controller by default: Datum in the detail, no actor filter option, no actor filter action', async () => {
+    const user = userEvent.setup()
+    renderRoot(<Activity.Explorer />, {}, fixtureClient({ activities: [byController('i1', 2, 'web-us-east-1-0')] }))
+    await waitForRows()
+    await user.click(screen.getByRole('button', { name: /^Show details:/ }))
+    const detail = screen.getByRole('region', { name: 'Event details' })
+    expect(within(detail).getByText('Actor').nextElementSibling?.textContent).toBe('Datum · Automatic change')
+    expect(within(detail).queryByText('Interface')).not.toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('instance-controller')
+
+    await user.click(filterButton())
+    await waitFor(() => expect(filterRows()).toHaveLength(1))
+    await chooseIn(user, filterRows()[0]!, 'Field', 'Actor')
+    const list = await openValues(user, filterRows()[0]!)
+    expect(within(list).queryByRole('option', { name: /instance-controller|Datum/ })).not.toBeInTheDocument()
+  })
+
+  it('with system details, keeps the full name in the details and as the filter value, under the short label', async () => {
     const user = userEvent.setup()
     const onFiltersChange = vi.fn()
-    renderRoot(<Activity.Explorer />, { onFiltersChange }, fixtureClient({ activities: [byController('i1', 2, 'web-us-east-1-0')] }))
+    renderRoot(<Activity.Explorer />, { onFiltersChange, showSystemDetails: true }, fixtureClient({ activities: [byController('i1', 2, 'web-us-east-1-0')] }))
     await waitForRows()
     await user.click(screen.getByRole('button', { name: /^Show details:/ }))
     const detail = screen.getByRole('region', { name: 'Event details' })
@@ -1362,5 +1418,337 @@ describe('actor names', () => {
     expect(onFiltersChange).toHaveBeenLastCalledWith({ actors: ['compute.datumapis.com/instance-controller'] })
     await user.keyboard('{Escape}{Escape}')
     expect(await screen.findByRole('button', { name: 'Remove actor instance-controller' })).toBeInTheDocument()
+  })
+})
+
+describe('current user', () => {
+  const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString()
+  const article = (name: string) => document.querySelector<HTMLElement>(`article[data-activity="${name}"]`)!
+  const sentence = (name: string) => article(name).querySelector('p')!
+  const opener = (name: string) => within(article(name)).getByRole('button', { name: /^Show details:/ })
+
+  const ALICE_UID = '349000000000000001'
+  const viewer = { uid: ALICE_UID, email: 'alice@example.com' }
+  const userLink = (email: string, uid: string, displayName: string) => ({
+    marker: email,
+    resource: { apiGroup: 'iam.miloapis.com', kind: 'User', name: uid },
+    displayName,
+  })
+  const aliceLink = userLink('alice@example.com', ALICE_UID, 'Alice Nguyen')
+
+  /** A change by Alice, linked to her User as the server writes it. */
+  function byAlice(name: string, minutes: number, verb: string, resourceName: string, iface = 'cli') {
+    const a = makeActivity({
+      name,
+      timestamp: minutesAgo(minutes),
+      kind: 'Secret',
+      resourceName,
+      summary: `alice@example.com ${verb} Secret ${resourceName}`,
+      links: [aliceLink, { marker: `Secret ${resourceName}`, resource: { kind: 'Secret', name: resourceName } }],
+    })
+    a.spec.actor = { type: 'user', uid: ALICE_UID, name: 'alice@example.com', email: 'alice@example.com', displayName: 'Alice Nguyen' }
+    a.spec.interface = { type: iface }
+    return a
+  }
+
+  /** Someone else's change that mentions Alice. */
+  function invitesAlice(name: string, minutes: number) {
+    const a = makeActivity({
+      name,
+      timestamp: minutesAgo(minutes),
+      actor: 'bob@example.com',
+      summary: 'bob@example.com invited alice@example.com to project p',
+      links: [userLink('bob@example.com', '349000000000000002', 'Bob Marsh'), aliceLink],
+    })
+    a.spec.actor = { type: 'user', uid: '349000000000000002', name: 'bob@example.com', email: 'bob@example.com', displayName: 'Bob Marsh' }
+    return a
+  }
+
+  const feedActivities = () => [
+    invitesAlice('invite', 1),
+    byAlice('a1', 3, 'created', 'one'),
+    byAlice('a2', 5, 'deleted', 'two'),
+    byAlice('a3', 8, 'updated', 'three', 'console'),
+  ]
+
+  it('says "You" for the viewer\'s own rows and thread header, and "you" where someone else mentions them', async () => {
+    renderRoot(<Activity.Explorer />, { currentUser: viewer }, fixtureClient({ activities: feedActivities() }))
+    await waitForRows()
+
+    // A thread of her own: "You" once in the header, and for screen readers on each row.
+    const header = document.querySelector<HTMLElement>('[data-slot="activity-thread-header"]')!
+    expect(header.querySelector('p')!.textContent).toBe('You via CLI')
+    expect(within(header).getByText('You')).toHaveAttribute('title', 'Alice Nguyen · alice@example.com')
+    expect(sentence('a1').textContent).toBe('You Created Secret one')
+    expect(sentence('a1').querySelector('.sr-only')!.textContent).toBe('You ')
+
+    // A row on its own: the sentence opens with "You"; who that is stays on the span.
+    expect(sentence('a3').textContent).toBe('You updated Secret three')
+    const you = within(sentence('a3')).getByText('You')
+    expect(you).toHaveAttribute('title', 'Alice Nguyen · alice@example.com')
+    expect(you.parentElement).toHaveAttribute('data-marker', 'alice@example.com')
+    expect(opener('a3')).toHaveAccessibleName('Show details: You updated Secret three')
+
+    // Mentioned by someone else: lower case, mid-sentence; the other person keeps their name.
+    expect(sentence('invite').textContent).toBe('Bob Marsh invited you to project p')
+    expect(within(sentence('invite')).getByText('you')).toHaveAttribute('title', 'Alice Nguyen · alice@example.com')
+    expect(within(sentence('invite')).getByText('Bob Marsh')).toHaveAttribute('title', 'bob@example.com')
+  })
+
+  it('keeps the name in the avatar\'s initials and tooltip', async () => {
+    const user = userEvent.setup()
+    renderRoot(<Activity.Feed />, { currentUser: viewer }, fixtureClient({ activities: [byAlice('a3', 8, 'updated', 'three', 'console')] }))
+    await waitForRows()
+    const mark = article('a3').querySelector<HTMLElement>('[data-slot="activity-actor-mark"]')!
+    expect(mark.textContent).toBe('AN')
+    await user.hover(mark)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Alice Nguyen · alice@example.com')
+  })
+
+  it('keeps the full name in the details, with a quiet "(you)" after it', async () => {
+    const user = userEvent.setup()
+    const client = fixtureClient({ activities: feedActivities() })
+    const inline = renderRoot(<Activity.Explorer />, { currentUser: viewer }, client)
+    await waitForRows()
+    await user.click(opener('a3'))
+    const detail = within(article('a3')).getByRole('region', { name: 'Event details' })
+    expect(within(detail).getByText('Actor').nextElementSibling?.textContent).toBe('Alice Nguyen (you) · alice@example.com · User')
+    expect(detail.querySelector('[data-slot="activity-detail-actor"]')!.textContent).toBe('Alice Nguyen')
+    // Someone else's change: no "(you)", though the sentence mentions her.
+    await user.click(opener('invite'))
+    expect(within(screen.getByRole('region', { name: 'Event details' })).getByText('Actor').nextElementSibling?.textContent).toBe('Bob Marsh · bob@example.com · User')
+    inline.unmount()
+
+    renderRoot(
+      <>
+        <Activity.Feed />
+        <Activity.Detail />
+      </>,
+      { currentUser: viewer },
+      client,
+    )
+    await waitForRows()
+    await user.click(opener('a3'))
+    const dialog = await screen.findByRole('dialog')
+    // The sentence reads as the row did; the byline and the Actor field say who.
+    expect(dialog).toHaveAccessibleName('You updated Secret three')
+    expect(dialog.querySelector('[data-slot="activity-detail-byline"]')!.textContent).toMatch(/^ANAlice Nguyen \(you\)·/)
+    expect(within(dialog).getByText('Alice Nguyen', { selector: '[data-slot="activity-detail-actor"]' })).toBeInTheDocument()
+    expect(within(dialog).getByText('Actor').nextElementSibling?.textContent).toBe('Alice Nguyen (you)alice@example.com · User')
+    expect(dialog.querySelectorAll('[data-slot="activity-detail-you"]')).toHaveLength(2)
+  })
+
+  it('summarises the viewer\'s latest change as "Updated by you"', async () => {
+    const latest = [byAlice('a3', 3, 'updated', 'three', 'console')]
+    const own = renderRoot(<Activity.Summary />, { currentUser: viewer }, fixtureClient({ activities: latest }))
+    expect(await screen.findByText(/Updated by/)).toHaveTextContent('Updated by you · 3m ago')
+    own.unmount()
+    renderRoot(<Activity.Summary />, { currentUser: { email: 'bob@example.com' } }, fixtureClient({ activities: latest }))
+    expect(await screen.findByText(/Updated by/)).toHaveTextContent('Updated by Alice Nguyen · 3m ago')
+  })
+
+  it('keeps the name in a compact row\'s hover text and in the filter menu', async () => {
+    const user = userEvent.setup()
+    renderRoot(
+      <>
+        <Activity.Toolbar />
+        <Activity.Feed density="compact" />
+        <Activity.Detail />
+      </>,
+      { currentUser: viewer },
+      fixtureClient({ activities: [byAlice('a3', 8, 'updated', 'three', 'console')] }),
+    )
+    await waitForRows()
+    expect(sentence('a3').textContent).toBe('You updated Secret three')
+    expect(opener('a3')).toHaveAttribute('title', 'Alice Nguyen updated Secret three')
+    await user.click(within(article('a3')).getByRole('button', { name: 'Filter by this activity' }))
+    expect(await screen.findByText('Actor: Alice Nguyen')).toBeInTheDocument()
+  })
+
+  it('never says "You" for a service account or automation that shares the viewer\'s name', async () => {
+    const bot = makeActivity({ name: 'bot', timestamp: minutesAgo(2), actor: 'alice@example.com', changeSource: 'system', summary: 'alice@example.com updated Deployment web' })
+    bot.spec.actor = { type: 'serviceaccount', uid: ALICE_UID, name: 'alice@example.com' }
+    renderRoot(<Activity.Feed />, { currentUser: { ...viewer, username: 'alice@example.com' } }, fixtureClient({ activities: [bot] }))
+    await waitForRows()
+    expect(sentence('bot').textContent).toBe('alice updated Deployment web')
+  })
+
+  it('renders the same markup without the prop as for a viewer who is nobody in the feed', async () => {
+    // Ids differ from one render to the next; nothing else may.
+    const markup = (html: string) => html.replace(/\b(id|for|aria-[a-z]+)="[^"]*"/g, '$1')
+    const client = fixtureClient({ activities: createActivityFixtures(Date.now()) })
+    const plain = renderRoot(<Activity.Explorer />, {}, client)
+    await waitForRows()
+    const before = markup(plain.container.innerHTML)
+    expect(before).not.toMatch(/\bYou\b|\(you\)/)
+    plain.unmount()
+
+    const other = renderRoot(<Activity.Explorer />, { currentUser: { uid: 'nobody', username: 'nobody@example.com', email: 'nobody@example.com' } }, client)
+    await waitForRows()
+    expect(markup(other.container.innerHTML)).toBe(before)
+  })
+})
+
+describe('second review', () => {
+  const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString()
+  const CONTROLLER = 'compute.datumapis.com/instance-controller'
+
+  function restarted(name = 'r1') {
+    const a = makeActivity({
+      name,
+      timestamp: minutesAgo(2),
+      actor: CONTROLLER,
+      changeSource: 'system',
+      kind: 'Instance',
+      resourceName: 'web-0',
+      summary: `${CONTROLLER} restarted Instance web-0`,
+    })
+    a.spec.actor.type = 'controller'
+    return a
+  }
+
+  it.each([
+    [false, 'Datum'],
+    [true, 'instance-controller'],
+  ])('names automation as the row does in accessible names, titles and tooltips (showSystemDetails: %s)', async (showSystemDetails, lead) => {
+    const user = userEvent.setup()
+    renderRoot(
+      <>
+        <Activity.Summary />
+        <Activity.Feed density="compact" />
+        <Activity.Detail />
+      </>,
+      { showSystemDetails },
+      fixtureClient({ activities: [restarted()] }),
+    )
+    await waitForRows()
+    const sentence = `${lead} restarted Instance web-0`
+    const open = within(rows()[0]!).getByRole('button', { name: /^Show details:/ })
+    expect(open).toHaveAccessibleName(`Show details: ${sentence}`)
+    expect(open).toHaveAttribute('title', sentence)
+
+    await user.hover(document.querySelector<HTMLElement>('[data-slot="activity-summary"]')!)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(sentence)
+    await user.unhover(document.querySelector<HTMLElement>('[data-slot="activity-summary"]')!)
+
+    await user.click(open)
+    expect(await screen.findByRole('dialog', { name: sentence })).toBeInTheDocument()
+    if (!showSystemDetails)
+      expect(document.body.innerHTML).not.toContain(CONTROLLER)
+  })
+
+  it('loads an avatar only from an https: URL', async () => {
+    const withAvatar = (name: string, avatarUrl: string) => {
+      const a = makeActivity({ name, timestamp: minutesAgo(2), actor: `${name}@acme.dev` })
+      a.spec.actor.avatarUrl = avatarUrl
+      return a
+    }
+    const activities = [
+      withAvatar('secure', 'https://cdn.example.com/a.png'),
+      withAvatar('plain', 'http://cdn.example.com/b.png'),
+      withAvatar('relative', '/api/avatar/c.png'),
+      withAvatar('script', 'javascript:alert(1)'),
+    ]
+    // Radix loads the image off-screen first; watch which sources it tries.
+    const src = vi.spyOn(HTMLImageElement.prototype, 'src', 'set')
+    renderRoot(<Activity.Feed threads={false} />, {}, fixtureClient({ activities }))
+    await waitForRows()
+    await waitFor(() => expect(src).toHaveBeenCalledWith('https://cdn.example.com/a.png'))
+    expect(src.mock.calls.map(([value]) => value)).toEqual(expect.not.arrayContaining([
+      'http://cdn.example.com/b.png',
+      '/api/avatar/c.png',
+      'javascript:alert(1)',
+    ]))
+  })
+
+  it('keeps Root out of size containment; the Toolbar and the Feed are the containers', async () => {
+    renderRoot(
+      <>
+        <Activity.Toolbar />
+        <Activity.Feed />
+      </>,
+    )
+    await waitForRows()
+    expect(document.querySelector('[data-slot="activity-root"]')!.className).not.toMatch(/@container/)
+    expect(document.querySelector('[data-slot="activity-toolbar"]')).toHaveClass('@container/activity')
+    expect(document.querySelector('[data-slot="activity-feed"]')).toHaveClass('@container/activity')
+    // Narrow first: the search takes its own line until the toolbar is wide enough.
+    expect(document.querySelector('[data-slot="activity-search"]')).toHaveClass('flex-[1_1_100%]', '@lg/activity:flex-[1_1_14rem]')
+  })
+
+  it('lays a row out narrow first: the time under the sentence, the chevron only when wide', async () => {
+    const a = makeActivity({ name: 'a', timestamp: minutesAgo(3) })
+    renderRoot(<Activity.Feed detail="inline" />, {}, fixtureClient({ activities: [a] }))
+    await waitForRows()
+    const item = rows()[0]!.querySelector<HTMLElement>('[data-slot="activity-item"]')!
+    const body = item.querySelector('p')!.parentElement!
+    expect(body).toHaveClass('flex-col', '@lg/activity:flex-row')
+    expect(item.querySelector('[data-slot="activity-item-chevron"]')).toHaveClass('hidden', '@lg/activity:block')
+  })
+
+  it('takes the closing inline detail out of reach at once, then unmounts it', async () => {
+    const user = userEvent.setup()
+    const a = makeActivity({ name: 'a', timestamp: minutesAgo(3) })
+    renderRoot(<Activity.Feed detail="inline" />, {}, fixtureClient({ activities: [a] }))
+    await waitForRows()
+    const open = within(rows()[0]!).getByRole('button', { name: /^Show details:/ })
+    await user.click(open)
+    const detail = screen.getByRole('region', { name: 'Event details' })
+    const motionWrapper = detail.closest<HTMLElement>('[data-slot="activity-inline-detail-motion"]')!
+    expect(detail.id).not.toBe('')
+    expect(motionWrapper).not.toHaveAttribute('inert')
+
+    // Synchronously, before the exit animation has had a frame.
+    fireEvent.click(open)
+    expect(motionWrapper.isConnected).toBe(true)
+    expect(motionWrapper).toHaveAttribute('inert')
+    expect(motionWrapper).toHaveAttribute('aria-hidden', 'true')
+    expect(detail).not.toHaveAttribute('id')
+    expect(open).not.toHaveAttribute('aria-controls')
+    await waitFor(() => expect(motionWrapper.isConnected).toBe(false))
+  })
+
+  it('moves focus to the next chip, then to the Filter button, when chips are removed', async () => {
+    const user = userEvent.setup()
+    renderRoot(<Activity.Toolbar />, { defaultFilters: { kinds: ['Secret', 'HTTPProxy'] } })
+    await user.click(screen.getByRole('button', { name: 'Remove resource type Secret' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove resource type HTTPProxy' })).toHaveFocus())
+    await user.click(screen.getByRole('button', { name: 'Remove resource type HTTPProxy' }))
+    await waitFor(() => expect(filterButton()).toHaveFocus())
+  })
+
+  it('moves focus to the Filter button after "Clear filters"', async () => {
+    const user = userEvent.setup()
+    renderRoot(<Activity.Toolbar />, { defaultFilters: { changeSource: 'human', kinds: ['Secret'] } })
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+    await waitFor(() => expect(document.querySelector('[data-slot="activity-active-filters"]')).toBeNull())
+    expect(filterButton()).toHaveFocus()
+  })
+
+  it('moves focus to a neighbour when the focused Live switch goes away', async () => {
+    const client = fixtureClient()
+    let refuse!: () => void
+    const refused = new Promise<void>((resolve) => {
+      refuse = resolve
+    })
+    client.watch = async function* () {
+      await refused
+      throw new ActivityApiError(403, 'cannot watch resource "activities"')
+    }
+    renderRoot(
+      <>
+        <Activity.Toolbar />
+        <Activity.Feed />
+      </>,
+      { defaultLive: true },
+      client,
+    )
+    await waitForRows()
+    const toggle = await screen.findByRole('button', { name: /^(Live|Connecting)/ })
+    act(() => toggle.focus())
+    await act(async () => refuse())
+    await waitFor(() => expect(toggle.isConnected).toBe(false))
+    expect(document.activeElement).not.toBe(document.body)
+    expect(screen.getByRole('button', { name: /^Time range:/ })).toHaveFocus()
   })
 })

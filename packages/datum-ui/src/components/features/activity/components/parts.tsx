@@ -8,10 +8,10 @@ import { cn } from '../../../../utils/cn'
 import { DateTime } from '../../date-time'
 import { useActivityClock } from '../hooks/use-activity-clock'
 import { clockTime, compactTime } from '../utils/compact-time'
+import { actorIdentity, CURRENT_USER_LABELS, currentUserSegments, mentionIdentity, opensWithCurrentUser } from '../utils/current-user'
 import { isSafeHref } from '../utils/href'
-import { interfaceLabel } from '../utils/interface'
 import { resourceTitle } from '../utils/meta'
-import { capitalizeSentence, splitLeadingActor, summarySegments } from '../utils/summary'
+import { actorSecondary, capitalizeSentence, splitLeadingActor, summarySegments } from '../utils/summary'
 import { useActivityStable } from './context'
 
 /** Names (who, what) carry the sentence; everything else is quiet. */
@@ -105,6 +105,9 @@ export function ActivityResourceName({
  * (self-asserted, so always plain text). The activity's own resource is a
  * mention too, whether or not the server sent a link for it.
  *
+ * The viewer's own mentions (Root's `currentUser`) read "You" / "you", with
+ * who that is as the hover text.
+ *
  * `omitActor` is for a row under a header that already names the actor: a
  * sentence that opens with the actor loses the name and is capitalised
  * ("Deleted Secret tls-cert"); the name stays for screen readers. A sentence
@@ -119,24 +122,27 @@ export function ActivitySummaryText({
   links?: boolean
   omitActor?: boolean
 }) {
-  const { resolveLink } = useActivityStable()
-  const segments = summarySegments(activity)
+  const { resolveLink, currentUser, showSystemDetails } = useActivityStable()
+  const segments = currentUserSegments(summarySegments(activity), currentUser)
+  const display = { systemDetails: showSystemDetails }
   if (segments.length === 0)
     return <span className={QUIET}>No summary</span>
 
   // Automation and service accounts have no User link: when the sentence
   // opens with the raw actor name, show the actor's label there instead.
-  const lead = splitLeadingActor(activity, segments)
+  const lead = splitLeadingActor(activity, segments, display)
+  const you = !!lead && opensWithCurrentUser(activity, lead, currentUser)
+  const leadName = you ? CURRENT_USER_LABELS.subject : lead?.name
   let shown = segments
   let prefix: ReactNode = null
   if (lead && omitActor) {
     const [next, ...others] = lead.rest
     shown = next?.type === 'text' ? [{ type: 'text', text: capitalizeSentence(next.text) }, ...others] : lead.rest
-    prefix = <span className="sr-only">{`${lead.name} `}</span>
+    prefix = <span className="sr-only">{`${leadName} `}</span>
   }
   else if (lead && !lead.linked) {
     shown = lead.rest
-    prefix = <span className={NAME}>{lead.name}</span>
+    prefix = <span className={NAME} title={you ? actorIdentity(activity) : actorSecondary(activity, display)}>{leadName}</span>
   }
 
   return (
@@ -151,12 +157,14 @@ export function ActivitySummaryText({
         const kindPrefix = !segment.substituted && kind && segment.text.startsWith(`${kind} `) ? `${kind} ` : ''
         const name = segment.text.slice(kindPrefix.length)
         const resolved = links ? resolveLink?.({ resource: segment.link.resource, link: segment.link, activity }) : undefined
+        // A display name stands in for the verified email, which stays on hover.
+        const title = mentionIdentity(segment) ?? (segment.substituted ? segment.marker : undefined)
         return (
           <span key={key} data-marker={segment.substituted ? segment.marker : undefined}>
             {kindPrefix && <span className={QUIET}>{kindPrefix}</span>}
             {resolved
-              ? <ActivityAnchor link={resolved}>{name}</ActivityAnchor>
-              : <span className={NAME}>{name}</span>}
+              ? <ActivityAnchor link={resolved} title={title}>{name}</ActivityAnchor>
+              : <span className={NAME} title={title}>{name}</span>}
           </span>
         )
       })}
@@ -203,26 +211,4 @@ export function ActivityTime({
     </time>
   )
   return tooltip ? <DateTime date={ts} tooltip="detailed">{time}</DateTime> : time
-}
-
-/**
- * "via Terraform", "via CLI" as muted words trailing a sentence: how the
- * change was made, when it wasn't the console (the default, so not worth
- * saying) or a controller. Client-reported and unverified; the detail says
- * so.
- */
-export function ActivityVia({ activity, className }: { activity: Activity, className?: string }) {
-  const iface = activity.spec?.interface
-  if (!iface || iface.type === 'console')
-    return null
-  // Type only ("via CLI"); the client name is in the detail.
-  const text = interfaceLabel({ type: iface.type })
-  if (!text)
-    return null
-  return (
-    <>
-      {' '}
-      <span className={cn(QUIET, className)} data-slot="activity-via">{text}</span>
-    </>
-  )
 }

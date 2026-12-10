@@ -28,12 +28,14 @@ export function interfaceName(type: string): string {
 /**
  * Row meta text: "via CLI · datumctl", "via Console" (no client), nothing for
  * `unknown`, and nothing for `controller` (the bot avatar already says it).
- * `forDetail` also shows controller and drops the "via".
+ * `forDetail` drops the "via", and with `systemDetails` also shows a
+ * controller.
  */
-export function interfaceLabel(iface: ActivityInterface | undefined, opts: { forDetail?: boolean } = {}): string | undefined {
+export function interfaceLabel(iface: ActivityInterface | undefined, opts: { forDetail?: boolean, systemDetails?: boolean } = {}): string | undefined {
   if (!iface?.type || iface.type === 'unknown')
     return undefined
-  if (iface.type === 'controller' && !opts.forDetail)
+  // A controller's client is its internal name: only staff tools show it.
+  if (iface.type === 'controller' && !(opts.forDetail && opts.systemDetails))
     return undefined
   const name = interfaceName(iface.type)
   const client = iface.type === 'console' ? undefined : iface.client?.trim()

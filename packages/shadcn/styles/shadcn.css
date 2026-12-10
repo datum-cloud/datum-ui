@@ -169,8 +169,13 @@ body {
     cursor: pointer;
   }
 
-  /* Prevent focus zoom on mobile devices */
-  @media screen and (max-width: 767px) {
+  /*
+   * Prevent focus zoom: iOS zooms into any field under 16px when it's tapped,
+   * at any width (landscape iPhones and iPads too). Only iOS does this, so
+   * only iOS (WebKit's -webkit-touch-callout) gets the larger text; other
+   * browsers keep the designed sizes at every width.
+   */
+  @supports (-webkit-touch-callout: none) {
     input,
     select,
     textarea {

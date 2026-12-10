@@ -8,9 +8,10 @@ import type {
   ActivityWatchRequest,
 } from '../types'
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ActivityApiError } from '../client/errors'
 import { useActivityFeed } from '../hooks/use-activity-feed'
+import { MAX_STREAMED } from '../utils/live-store'
 import { makeActivity, names } from './helpers'
 
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString()
@@ -517,5 +518,118 @@ describe('useActivityFeed: review regressions', () => {
     finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('useActivityFeed: live buffer and reconnects', () => {
+  const advance = (ms: number) => act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
+
+  function setHidden(value: boolean) {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => value })
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+  }
+
+  afterEach(() => {
+    // Back to jsdom's own (prototype) getter.
+    delete (document as { hidden?: boolean }).hidden
+    vi.useRealTimers()
+  })
+
+  it('re-anchors on page 1 when the stream buffer overflows, so paging continues from it', async () => {
+    const { result, lists, watches } = await liveFeed({}, [item('a', 120)])
+    // The gap-fill on open brings more than the buffer holds.
+    const burst = Array.from({ length: MAX_STREAMED + 1 }, (_, i) => item(`s${i}`, 50 + i * 0.1))
+    await resolveList(lists[1], burst)
+    // Nothing is evicted meanwhile; page 1 is refetched.
+    expect(result.current.activities).toHaveLength(MAX_STREAMED + 2)
+    await waitFor(() => expect(lists).toHaveLength(3))
+    expect(lists[2]!.request.continue).toBeUndefined()
+
+    // One more arrives while the refetch is in flight.
+    await act(async () => watches[0]!.push({ type: 'ADDED', object: item('newest', 0) }))
+    await resolveList(lists[2], burst.slice(0, 30), 'c2')
+    expect(names(result.current.activities)).toEqual(['newest', ...names(burst.slice(0, 30))])
+    expect(result.current.hasMore).toBe(true)
+    act(() => result.current.loadMore())
+    expect(lists.at(-1)!.request.continue).toBe('c2')
+  })
+
+  it('keeps fetching while items only the server can judge stream in steadily', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { lists, watches } = await liveFeed({ search: 'web' })
+    await resolveList(lists[1], [])
+    const before = lists.length
+    // One every 500ms for 5s: a debounce would never fire.
+    for (let i = 0; i < 10; i++) {
+      await act(async () => watches[0]!.push({ type: 'ADDED', object: item(`m${i}`, 0) }))
+      await advance(500)
+    }
+    expect(lists.length - before).toBeGreaterThanOrEqual(3)
+  })
+
+  it('resumes after a clean idle close without a gap-fill, but gap-fills after an error', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { lists, watches } = await liveFeed()
+    await resolveList(lists[1], [])
+    await advance(3_000)
+    await act(async () => watches[0]!.close())
+    await advance(600)
+    expect(watches).toHaveLength(2)
+    expect(lists).toHaveLength(2)
+
+    await act(async () => watches[1]!.fail(new ActivityApiError(503, 'down')))
+    await advance(1_100)
+    expect(watches).toHaveLength(3)
+    expect(lists).toHaveLength(3)
+    expect(lists[2]!.request).toEqual(lists[0]!.request)
+  })
+
+  it('closes the stream while the tab is hidden and catches up on return', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { result, lists, watches } = await liveFeed()
+    await resolveList(lists[1], [])
+    setHidden(true)
+    expect(watches[0]!.signal.aborted).toBe(true)
+    await advance(5_000)
+    expect(watches).toHaveLength(1)
+
+    setHidden(false)
+    await waitFor(() => expect(watches).toHaveLength(2))
+    await waitFor(() => expect(lists).toHaveLength(3))
+    expect(result.current.liveStatus).toBe('live')
+  })
+
+  it('tries again from "error" when the browser comes back online or the tab is shown', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { result, watches } = await liveFeed()
+    // Each stream fails as soon as it opens, so the retry budget runs out.
+    const gaveUp = () => result.current.liveStatus === 'error'
+    const failUntilError = async () => {
+      for (let attempt = 0; attempt < 20 && !gaveUp(); attempt++) {
+        const open = watches.length
+        await act(async () => watches.at(-1)!.fail(new ActivityApiError(503, 'down')))
+        for (let s = 0; s < 31 && watches.length === open && !gaveUp(); s++)
+          await advance(1_000)
+      }
+    }
+    await failUntilError()
+    expect(result.current.liveStatus).toBe('error')
+    const count = watches.length
+
+    act(() => {
+      window.dispatchEvent(new Event('online'))
+    })
+    await waitFor(() => expect(watches).toHaveLength(count + 1))
+    await waitFor(() => expect(result.current.liveStatus).toBe('live'))
+
+    await failUntilError()
+    expect(result.current.liveStatus).toBe('error')
+    const again = watches.length
+    setHidden(false)
+    await waitFor(() => expect(watches).toHaveLength(again + 1))
   })
 })

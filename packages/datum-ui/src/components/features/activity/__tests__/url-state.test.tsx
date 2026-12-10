@@ -4,7 +4,7 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { useActivityUrlState } from '../hooks/use-activity-url-state'
 import { buildActivityCel } from '../utils/filters'
-import { activityUrlStateKey, parseActivityUrlState, writeActivityUrlState } from '../utils/url-state'
+import { activityUrlStateKey, MAX_URL_LIST_VALUES, parseActivityUrlState, writeActivityUrlState } from '../utils/url-state'
 
 const options: ActivityUrlStateOptions = { defaultFilters: { changeSource: 'all' } }
 const defaults: ActivityUrlState = {
@@ -80,6 +80,18 @@ describe('uRL hardening', () => {
 
   it('de-duplicates repeated values', () => {
     expect(parseActivityUrlState(new URLSearchParams('actors=a&actors=a&actors=b'), options).filters.actors).toEqual(['a', 'b'])
+  })
+
+  it('keeps at most MAX_URL_LIST_VALUES values per list', () => {
+    const params = new URLSearchParams()
+    for (let i = 0; i < MAX_URL_LIST_VALUES + 25; i++) {
+      params.append('kinds', `Kind${i}`)
+      params.append('not_actors', `user${i}@example.com`)
+    }
+    const { filters } = parseActivityUrlState(params, options)
+    expect(filters.kinds).toHaveLength(MAX_URL_LIST_VALUES)
+    expect(filters.kinds?.[0]).toBe('Kind0')
+    expect(filters.exclude?.actors).toHaveLength(MAX_URL_LIST_VALUES)
   })
 
   it('overrides defaults per key, and an empty list clears a default', () => {

@@ -47,7 +47,8 @@ export function ActivitySearch({
   }
 
   return (
-    <div className={cn('min-w-44 flex-[1_1_14rem] sm:max-w-80', className)} data-slot="activity-search">
+    // Narrow, the search takes a line of its own and the controls share the next.
+    <div className={cn('min-w-44 flex-[1_1_100%] @lg/activity:flex-[1_1_14rem] @xl/activity:max-w-80', className)} data-slot="activity-search">
       <InputWithAddons
         type="search"
         placeholder={placeholder}
@@ -60,10 +61,12 @@ export function ActivitySearch({
             clear()
           }
         }}
-        // Compact, like the buttons beside it: 28px tall, with the icon and
-        // the clear button inset to match.
-        containerClassName="h-7 bg-transparent [&>div:first-child]:pl-2.5 [&>div:last-child]:pr-1"
-        className="text-foreground placeholder:text-muted-foreground h-full bg-transparent text-xs placeholder:text-xs md:text-xs [&::-webkit-search-cancel-button]:hidden"
+        // 36px, like the buttons beside it and other datum-ui toolbars, with
+        // the icon and the clear button inset to match. The placeholder inherits the
+        // input's size: phones force inputs to 16px (no focus zoom), and a
+        // smaller placeholder would sit on that larger baseline, low.
+        containerClassName="h-9 bg-transparent [&>div:first-child]:pl-3 [&>div:last-child]:pr-1.5"
+        className="text-foreground placeholder:text-muted-foreground h-full bg-transparent text-xs md:text-xs [&::-webkit-search-cancel-button]:hidden"
         leading={<Icon icon={Search} size={14} className="text-muted-foreground" aria-hidden />}
         trailing={value
           ? (
@@ -93,7 +96,7 @@ export function ActivityGroupToggle({ className }: { className?: string }) {
       aria-pressed={groupByResource}
       onClick={() => setGroupByResource(!groupByResource)}
       className={cn(
-        'text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs whitespace-nowrap transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:outline-none',
+        'text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-3 text-xs whitespace-nowrap transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:outline-none',
         groupByResource && 'text-foreground',
         className,
       )}
@@ -128,7 +131,7 @@ export function ActivityDisplayOptions({ systemActivity = true, className }: Act
         <Button
           type="secondary"
           theme="borderless"
-          size="xs"
+          size="small"
           aria-label="Display options"
           className={cn('text-muted-foreground hover:text-foreground', className)}
           icon={<Icon icon={SlidersHorizontal} size={14} aria-hidden />}
@@ -188,7 +191,8 @@ export function ActivityToolbar({
   className,
 }: ActivityToolbarProps) {
   return (
-    <div className={cn('flex flex-col gap-2', className)} data-slot="activity-toolbar">
+    // Its own container: the search's width follows the toolbar's, not the window's.
+    <div className={cn('@container/activity flex flex-col gap-2', className)} data-slot="activity-toolbar">
       <div className="flex flex-wrap items-center gap-2">
         {search && <ActivitySearch />}
         <ActivityFilterControls controls={controls} />

@@ -284,6 +284,35 @@ export function useActivityFeed(options: UseActivityFeedOptions): ActivityFeed {
     && isOpenEndedTimeRange(timeRange) && current && state.loaded
   useActivityLive({ store, enabled: liveEnabled, queryKey, queryRef: liveQueryRef, contextRef: liveContextRef })
 
+  // Re-anchor: past MAX_STREAMED the stream buffer can't grow forever, and
+  // evicting its oldest items would leave a hole between them and the fetched
+  // pages ("Load more" would continue below it). Refetch page 1 instead, so
+  // the newest rows come from a normal page with a continue token, and keep
+  // only the streamed items that page doesn't cover.
+  const reloadTokenRef = useLatestRef(reloadToken)
+  const reanchorRef = useRef<{ token: number, key: string } | null>(null)
+  useEffect(() => {
+    if (!snapshot.overflowed || reanchorRef.current?.key === queryKey)
+      return
+    const token = reloadTokenRef.current + 1
+    reanchorRef.current = { token, key: queryKey }
+    setReloadToken(token)
+  }, [snapshot.overflowed, queryKey, reloadTokenRef])
+  useEffect(() => {
+    const pending = reanchorRef.current
+    if (!pending || pending.key !== state.key || !state.settled)
+      return
+    // `settled` is `token:key`; a later refresh of the same query counts too.
+    const [token] = state.settled.split(':', 1)
+    if (!state.settled.endsWith(`:${pending.key}`) || Number(token) < pending.token)
+      return
+    reanchorRef.current = null
+    if (state.error)
+      store.clearOverflow()
+    else
+      store.rebase({ isFetched: id => fetchedIds.has(id), oldestFetched: oldestFetched === Infinity ? -Infinity : oldestFetched, complete })
+  }, [state.settled, state.key, state.error, store, fetchedIds, oldestFetched, complete])
+
   const holdFlag = typeof options.holdNew === 'function' ? undefined : Boolean(options.holdNew)
   useEffect(() => {
     if (holdFlag === false)

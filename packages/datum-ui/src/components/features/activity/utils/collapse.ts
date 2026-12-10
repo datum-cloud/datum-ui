@@ -2,9 +2,12 @@
  * Collapse runs of repeated events into one row: consecutive activities
  * (newest first) by the same actor on the same resource (system changes
  * only, by default) within a time window, never crossing a calendar day.
- * The newest is the row; the rest sit behind "+N similar".
+ * The newest is the row; the rest sit behind "+N similar". Unless
+ * `systemDetails`, all automation counts as one actor ("Datum"), as rows show it.
  */
 import type { Activity } from '../types'
+import type { ActorDisplayOptions } from './actor-kind'
+import { actorGroupKey } from './actor-kind'
 import { dayBucket, resourceKey } from './group'
 import { activityIdentity } from './live'
 
@@ -31,10 +34,10 @@ function ms(a: Activity): number {
   return Number.isNaN(t) ? Number.NaN : t
 }
 
-function sameRun(prev: Activity, next: Activity, mode: ActivityCollapseMode, windowMs: number): boolean {
+function sameRun(prev: Activity, next: Activity, mode: ActivityCollapseMode, windowMs: number, display: ActorDisplayOptions): boolean {
   if (mode === 'system' && (prev.spec?.changeSource !== 'system' || next.spec?.changeSource !== 'system'))
     return false
-  if ((prev.spec?.actor?.name ?? '') !== (next.spec?.actor?.name ?? ''))
+  if (actorGroupKey(prev, display) !== actorGroupKey(next, display))
     return false
   if (resourceKey(prev.spec?.resource) !== resourceKey(next.spec?.resource))
     return false
@@ -50,12 +53,13 @@ export function collapseRuns(
   activities: readonly Activity[],
   mode: ActivityCollapseMode,
   windowMs: number = COLLAPSE_WINDOW_MS,
+  display: ActorDisplayOptions = {},
 ): CollapsedActivityRow[] {
   const rows: CollapsedActivityRow[] = []
   let last: Activity | undefined
   for (const activity of activities) {
     const current = rows.at(-1)
-    if (mode !== 'none' && current && last && sameRun(last, activity, mode, windowMs)) {
+    if (mode !== 'none' && current && last && sameRun(last, activity, mode, windowMs, display)) {
       current.rest.push(activity)
       current.key = activityIdentity(activity) ?? ''
     }
@@ -76,12 +80,13 @@ export function limitByRows(
   mode: ActivityCollapseMode,
   limit: number | undefined,
   windowMs: number = COLLAPSE_WINDOW_MS,
+  display: ActorDisplayOptions = {},
 ): Activity[] {
   if (limit === undefined)
     return [...activities]
   if (mode === 'none')
     return activities.slice(0, limit)
-  return collapseRuns(activities, mode, windowMs)
+  return collapseRuns(activities, mode, windowMs, display)
     .slice(0, limit)
     .flatMap(row => [row.head, ...row.rest])
 }

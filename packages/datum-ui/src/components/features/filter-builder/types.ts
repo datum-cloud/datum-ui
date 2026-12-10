@@ -181,6 +181,8 @@ export interface FilterBuilderProps<TData = unknown> {
   disabled?: boolean
   /** Trigger look. Default `borderless`, for a toolbar that draws its own frame. */
   theme?: 'borderless' | 'outline'
+  /** Trigger size: `xs` (28px, the default) or `small` (36px, beside full-size controls). */
+  size?: 'xs' | 'small'
   /** Which edge of the trigger the editor lines up with. Default `end`. */
   align?: 'start' | 'center' | 'end'
   /** Controlled open state of the editor. An open editor always has a row: a blank one when there are no rules. */

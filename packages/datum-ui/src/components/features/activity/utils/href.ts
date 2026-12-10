@@ -23,3 +23,20 @@ export function isSafeHref(href: string | undefined | null): href is string {
   const name = scheme[1]!.toLowerCase()
   return name === 'http' || name === 'https'
 }
+
+/**
+ * An absolute `https:` URL, for images loaded from a server-provided address
+ * (an actor's avatar). Stricter than `isSafeHref`: no `http:` (mixed content,
+ * readable on the wire), no relative or protocol-relative paths (they'd hit
+ * the host app's own origin), and no other scheme.
+ */
+export function isHttpsUrl(url: string | undefined | null): url is string {
+  if (typeof url !== 'string' || !url)
+    return false
+  try {
+    return new URL(url).protocol === 'https:'
+  }
+  catch {
+    return false
+  }
+}

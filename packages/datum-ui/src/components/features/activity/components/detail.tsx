@@ -12,13 +12,14 @@ import { Skeleton } from '../../../base/skeleton'
 import { CopyStateIcon } from '../../_shared'
 import { DateTime } from '../../date-time'
 import { useActivityClock } from '../hooks/use-activity-clock'
-import { actorTypeLabel } from '../utils/actor-kind'
+import { actorKind, actorTypeLabel } from '../utils/actor-kind'
 import { compactTimeAgo, exactTime } from '../utils/compact-time'
+import { CURRENT_USER_LABELS, isCurrentUserActor, summaryPlainText } from '../utils/current-user'
 import { INTERFACE_DISCLAIMER, interfaceLabel } from '../utils/interface'
-import { actorLabel, actorSecondary, summaryDisplayText } from '../utils/summary'
+import { actorLabel, actorSecondary } from '../utils/summary'
 import { ActivityActor } from './actor'
 import { ActivityChanges } from './changes'
-import { useActivity, useRegisterPart } from './context'
+import { useActivity, useActivityStable, useRegisterPart } from './context'
 import { ActivityValueMenu } from './filter-actions'
 import { ActivityResourceName, ActivitySummaryText } from './parts'
 import { ActivityRawObject } from './raw-object'
@@ -39,15 +40,26 @@ function resourceDetails(resource: ResourceRef): string {
     .join(' · ')
 }
 
+/** A quiet "(you)" for after the actor's name, when the actor is the viewer. The name itself stays. */
+function YouAside({ activity, className }: { activity: Activity, className?: string }) {
+  const { currentUser } = useActivityStable()
+  if (!isCurrentUserActor(activity, currentUser))
+    return null
+  return <span className={cn('text-muted-foreground', className)} data-slot="activity-detail-you">{` ${CURRENT_USER_LABELS.aside}`}</span>
+}
+
 /** Who did it and exactly when: the line under the sentence. */
 function Byline({ activity, className }: { activity: Activity, className?: string }) {
   const now = useActivityClock()
   const ts = activity.metadata?.creationTimestamp
   const ago = compactTimeAgo(ts, now)
+  const { showSystemDetails: systemDetails } = useActivityStable()
   return (
     <div className={cn('text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm', className)} data-slot="activity-detail-byline">
       <ActivityActor activity={activity} />
-      <span className="text-foreground truncate" data-slot="activity-detail-actor">{actorLabel(activity)}</span>
+      <span className="text-foreground truncate" data-slot="activity-detail-actor">{actorLabel(activity, { systemDetails })}</span>
+      {/* Half the row's gap: it belongs to the name. */}
+      <YouAside activity={activity} className="-ml-1" />
       {ts && (
         <>
           <span aria-hidden>·</span>
@@ -62,7 +74,7 @@ function Byline({ activity, className }: { activity: Activity, className?: strin
 }
 
 /** What both detail layouts show, worked out once. */
-function detailFacts(activity: Activity, actions: boolean) {
+function detailFacts(activity: Activity, actions: boolean, systemDetails: boolean) {
   const { spec } = activity
   const source = spec?.source
   const origin = spec?.origin
@@ -73,7 +85,10 @@ function detailFacts(activity: Activity, actions: boolean) {
     source?.region,
     source?.city,
   ].filter(Boolean).join(' · ')
-  const actorTargets: ActivityFilterTarget[] = actions && spec?.actor?.name
+  // Automation is one "Datum" unless staff asked for detail; a filter by one
+  // controller's name would contradict that, so offer none.
+  const hideSystem = !systemDetails && actorKind(activity) === 'system'
+  const actorTargets: ActivityFilterTarget[] = actions && spec?.actor?.name && !hideSystem
     ? [{ field: 'actors', value: spec.actor.name, noun: 'actor' }]
     : []
   const resourceTargets: ActivityFilterTarget[] = actions
@@ -86,7 +101,7 @@ function detailFacts(activity: Activity, actions: boolean) {
     origin,
     sourceText,
     related: spec?.related ?? [],
-    iface: interfaceLabel(spec?.interface, { forDetail: true }),
+    iface: interfaceLabel(spec?.interface, { forDetail: true, systemDetails }),
     actorTargets,
     resourceTargets,
   }
@@ -136,8 +151,9 @@ export function ActivityDetailContent({
   className,
 }: ActivityDetailContentProps) {
   const { mounted } = useActivity()
+  const { showSystemDetails: systemDetails } = useActivityStable()
   const { spec } = activity
-  const { origin, sourceText, related, iface, actorTargets, resourceTargets } = detailFacts(activity, filterActions ?? mounted.filters)
+  const { origin, sourceText, related, iface, actorTargets, resourceTargets } = detailFacts(activity, filterActions ?? mounted.filters, systemDetails)
 
   return (
     <div className={cn('flex flex-col gap-5', className)} data-slot="activity-detail-content">
@@ -149,9 +165,12 @@ export function ActivityDetailContent({
       )}
       <dl className="divide-y border-y">
         <Field label="Actor" menu={<ActivityValueMenu label="Filter by this actor" targets={actorTargets} />}>
-          <span className="block truncate">{actorLabel(activity)}</span>
+          <span className="block truncate">
+            {actorLabel(activity, { systemDetails })}
+            <YouAside activity={activity} />
+          </span>
           <span className="text-muted-foreground block truncate text-xs">
-            {[actorSecondary(activity), actorTypeLabel(activity)].filter(Boolean).join(' · ')}
+            {[actorSecondary(activity, { systemDetails }), actorTypeLabel(activity, { systemDetails })].filter(Boolean).join(' · ')}
           </span>
         </Field>
         {spec?.resource && (
@@ -235,19 +254,21 @@ export interface ActivityInlineDetailProps {
  */
 export function ActivityInlineDetail({ activity, rawObject = false, filterActions, id, className }: ActivityInlineDetailProps) {
   const { mounted } = useActivity()
+  const { showSystemDetails: systemDetails } = useActivityStable()
   const now = useActivityClock()
   const { spec } = activity
-  const { origin, sourceText, related, iface, actorTargets, resourceTargets } = detailFacts(activity, filterActions ?? mounted.filters)
+  const { origin, sourceText, related, iface, actorTargets, resourceTargets } = detailFacts(activity, filterActions ?? mounted.filters, systemDetails)
   const ts = activity.metadata?.creationTimestamp
   const ago = compactTimeAgo(ts, now)
-  const actorMeta = [actorSecondary(activity), actorTypeLabel(activity)].filter(Boolean).join(' · ')
+  const display = { systemDetails }
+  const actorMeta = [actorSecondary(activity, display), actorTypeLabel(activity, display)].filter(Boolean).join(' · ')
 
   return (
     <section
       id={id}
       aria-label="Event details"
       data-slot="activity-inline-detail"
-      className={cn('animate-in fade-in-0 flex flex-col gap-4 border-l py-1 pl-4 duration-150 ease-out', className)}
+      className={cn('flex flex-col gap-4 border-l py-1 pl-4', className)}
     >
       <div className="flex flex-col gap-2">
         <h4 className="text-sm font-medium">Event details</h4>
@@ -259,7 +280,8 @@ export function ActivityInlineDetail({ activity, rawObject = false, filterAction
             </InlineField>
           )}
           <InlineField label="Actor" menu={<ActivityValueMenu label="Filter by this actor" targets={actorTargets} />}>
-            <span data-slot="activity-detail-actor">{actorLabel(activity)}</span>
+            <span data-slot="activity-detail-actor">{actorLabel(activity, display)}</span>
+            <YouAside activity={activity} />
             {actorMeta && <span className="text-muted-foreground">{` · ${actorMeta}`}</span>}
           </InlineField>
           {iface && (
@@ -309,6 +331,7 @@ export interface ActivityDetailProps {
 export function ActivityDetail({ rawObject = false, filterActions, className }: ActivityDetailProps) {
   useRegisterPart('detail')
   const { selectedName, selectedActivity, selectedStatus, selectActivity } = useActivity()
+  const { currentUser, showSystemDetails: systemDetails } = useActivityStable()
   const open = selectedName !== null
 
   // Keep the last activity on screen while the sheet slides out, so it
@@ -329,7 +352,7 @@ export function ActivityDetail({ rawObject = false, filterActions, className }: 
           ? (
               <>
                 <Sheet.Header className="gap-2 px-5 pt-5 pr-12 pb-4">
-                  <Sheet.Title className="text-base leading-snug font-normal" aria-label={summaryDisplayText(shown) || 'Activity'}>
+                  <Sheet.Title className="text-base leading-snug font-normal" aria-label={summaryPlainText(shown, { currentUser, systemDetails }) || 'Activity'}>
                     <ActivitySummaryText activity={shown} />
                   </Sheet.Title>
                   <Sheet.Description asChild>

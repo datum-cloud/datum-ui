@@ -113,6 +113,37 @@ export const Threads: Story = {
   render: () => <ThreadsStory />,
 }
 
+/** Ben Ortiz from the fixtures, as the host would know them from its session. */
+const BEN = { uid: 'u-ben', email: 'ben@acme.dev' }
+
+function CurrentUserStory() {
+  const [client] = useState(() => createActivityFixtureClient({ activities: createActivityThreadFixtures(), liveEveryMs: 0 }))
+  return (
+    <div className="h-screen p-6">
+      <Activity.Root client={client} scope={scope} currentUser={BEN} defaultSelectedName="act-801" resolveLink={resolveLink}>
+        <Activity.Explorer />
+      </Activity.Root>
+    </div>
+  )
+}
+
+export const CurrentUser: Story = {
+  name: 'Your own activity',
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Pass `currentUser` (the signed-in person\'s `uid`, `email` or `username`) and their own changes read "You" '
+          + 'instead of their name: the thread header here is "You via CLI" where the Threads story has "Ben Ortiz '
+          + 'via CLI". (Where someone else\'s change mentions them, the sentence says "you".) The avatar and its '
+          + 'tooltip keep the name and email. The open row\'s details keep the full name too, followed by a quiet '
+          + '"(you)". Everyone else, the filter options and the chips are unchanged.',
+      },
+    },
+  },
+  render: () => <CurrentUserStory />,
+}
+
 function LiveArrivalsStory() {
   const client = useFixtureClient({ liveEveryMs: 0 })
   const emit = (count: number) => {

@@ -5,7 +5,7 @@ import type { ActivityClient, ActivityFacetField, ActivityFacetValue } from '../
 import type { ActivityFilterControl } from './types'
 import { ChevronDown, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '../../../../utils/cn'
 import { Button } from '../../../base/button'
 import { Icon } from '../../../icons/icon-wrapper'
@@ -19,6 +19,7 @@ import {
 } from '../../dropdown'
 import { FilterBuilder } from '../../filter-builder'
 import { useActivityFacets } from '../hooks/use-activity-facets'
+import { isSystemActorName, SYSTEM_ACTOR_LABEL } from '../utils/actor-kind'
 import {
   activityFiltersToRules,
   activitySelectionKey,
@@ -26,12 +27,13 @@ import {
   syncActivityRules,
 } from '../utils/filter-rules'
 import { ACTIVITY_FACET_FIELDS, ACTIVITY_FACET_PATHS, compactActivityExclusions } from '../utils/filters'
+import { filterButtonIn, focusableNeighbour } from '../utils/focus'
 import { interfaceName } from '../utils/interface'
 import { ownValue } from '../utils/own'
 import { shortActorName } from '../utils/summary'
 import { ACTIVITY_TIME_PRESETS, activityTimePreset, activityTimeRangeLabel } from '../utils/time-range'
 import { FILTERABLE_VERBS, VERB_LABELS } from '../utils/verb'
-import { useActivity, useRegisterPart } from './context'
+import { useActivity, useActivityStable, useRegisterPart } from './context'
 
 /** Stands in when Root has only a precomputed feed; the facet hooks stay disabled. */
 const NO_CLIENT: ActivityClient = { list: () => Promise.resolve({ items: [] }) }
@@ -89,8 +91,13 @@ function toOptions(
     .map(v => ({ value: v.value, label: label(v.value), description: description?.(v.value), count: v.count }))
 }
 
-/** A known display name, or the short form of the actor name. */
-function actorOptionLabel(value: string, actorNames: Readonly<Record<string, string>>): string {
+/**
+ * A known display name, or the short form of the actor name. Platform
+ * automation is "Datum" unless staff asked for detail.
+ */
+function actorOptionLabel(value: string, actorNames: Readonly<Record<string, string>>, systemDetails: boolean, systemActors?: ReadonlySet<string>): string {
+  if (!systemDetails && isSystemActorName(value, systemActors))
+    return SYSTEM_ACTOR_LABEL
   return ownValue(actorNames, value) ?? shortActorName(value)
 }
 
@@ -99,8 +106,17 @@ function actorOptionLabel(value: string, actorNames: Readonly<Record<string, str
  * display name or a controller's short name, with the full name (the email,
  * `compute.datumapis.com/instance-controller`) beneath whenever they differ.
  */
-function actorFacetOptions(values: readonly ActivityFacetValue[] | undefined, actorNames: Readonly<Record<string, string>>): FilterOption[] {
-  return toOptions(values, v => actorOptionLabel(v, actorNames), v => (actorOptionLabel(v, actorNames) === v ? undefined : v))
+function actorFacetOptions(
+  values: readonly ActivityFacetValue[] | undefined,
+  actorNames: Readonly<Record<string, string>>,
+  systemDetails: boolean,
+  systemActors: ReadonlySet<string>,
+): FilterOption[] {
+  // Without detail, automation isn't listed controller by controller: the
+  // "Show system activity" switch (`changeSource`) shows or hides it as a whole.
+  const shown = systemDetails ? values : values?.filter(v => !isSystemActorName(v.value, systemActors))
+  const label = (v: string) => actorOptionLabel(v, actorNames, systemDetails, systemActors)
+  return toOptions(shown, label, v => (label(v) === v ? undefined : v))
 }
 
 /** Distinct values with counts from loaded activities, when the client has no facets. */
@@ -140,7 +156,8 @@ export interface ActivityFiltersProps {
  */
 export function ActivityFilterControls({ controls = ALL_CONTROLS, className }: ActivityFiltersProps) {
   useRegisterPart('filters')
-  const { client, scope, resource, extra, lockedFilters, timeRange, filters, setFilters, feed, actorNames } = useActivity()
+  const { client, scope, resource, extra, lockedFilters, timeRange, filters, setFilters, feed, actorNames, systemActorNames } = useActivity()
+  const { showSystemDetails } = useActivityStable()
   const [open, setOpen] = useState(false)
   // The finished rows while the editor is open. They can hold what the
   // filters can't: two rows on the same field and operator. (Unfinished rows
@@ -205,12 +222,12 @@ export function ActivityFilterControls({ controls = ALL_CONTROLS, className }: A
     const options: Partial<Record<ActivityFacetField, FilterOption[]>> = {
       verbs: VERB_OPTIONS,
       kinds: toOptions(values[ACTIVITY_FACET_PATHS.kind]),
-      actors: actorFacetOptions(values[ACTIVITY_FACET_PATHS.actor], actorNames),
+      actors: actorFacetOptions(values[ACTIVITY_FACET_PATHS.actor], actorNames, showSystemDetails, systemActorNames),
       interfaces: toOptions(values[ACTIVITY_FACET_PATHS.interface], interfaceName),
     }
     const labelOf: Partial<Record<ActivityFacetField, (v: string) => string>> = {
       verbs: v => ownValue<string>(VERB_LABELS, v) ?? v,
-      actors: v => actorOptionLabel(v, actorNames),
+      actors: v => actorOptionLabel(v, actorNames, showSystemDetails, systemActorNames),
       interfaces: interfaceName,
     }
     return fieldIds.map((field): EnumFilterField => {
@@ -230,7 +247,7 @@ export function ActivityFilterControls({ controls = ALL_CONTROLS, className }: A
         emptyHint: EMPTY_HINT[field],
       }
     })
-  }, [fieldIds, values, actorNames, filters, loading])
+  }, [fieldIds, values, actorNames, systemActorNames, showSystemDetails, filters, loading])
 
   // The filters changed under the open editor (a chip removed, the back
   // button): bring its rows in line, unless they already say the same.
@@ -274,6 +291,7 @@ export function ActivityFilterControls({ controls = ALL_CONTROLS, className }: A
         conjunctions={AND_ONLY}
         labels={BUILDER_LABELS}
         theme="outline"
+        size="small"
         align="start"
       />
     </div>
@@ -294,7 +312,7 @@ export function ActivityTimeRange({ className }: { className?: string }) {
         <Button
           type="secondary"
           theme="outline"
-          size="xs"
+          size="small"
           aria-label={`Time range: ${label}`}
           className={cn('gap-1.5 font-normal', className)}
           data-slot="activity-time-range"
@@ -335,15 +353,47 @@ interface Chip {
  * A row of removable chips for what's filtered, with "Clear filters" after
  * the last one. It includes the default "Hide system activity" chip.
  * Renders nothing when no filters are set.
+ *
+ * Removing a chip moves focus to the next chip (or the previous one), and
+ * removing the last one, or "Clear filters", to the toolbar's Filter button,
+ * so keyboard focus never drops to the page.
  */
 export function ActivityActiveFilters({ className }: { className?: string }) {
-  const { filters, setFilters, clearFilters, actorNames, lockedFilters } = useActivity()
+  const { filters, setFilters, clearFilters, actorNames, systemActorNames, lockedFilters } = useActivity()
+  const { showSystemDetails } = useActivityStable()
   const motionProps = useChipMotion()
+  const containerRef = useRef<HTMLDivElement>(null)
+  // Where focus goes once a removal has rendered: a remaining chip, else the fallback.
+  const focusAfterRef = useRef<{ key?: string, fallback: HTMLElement | null } | null>(null)
+  useLayoutEffect(() => {
+    const target = focusAfterRef.current
+    if (!target)
+      return
+    focusAfterRef.current = null
+    const chip = target.key === undefined
+      ? undefined
+      : [...(containerRef.current?.querySelectorAll<HTMLElement>('[data-chip-key]') ?? [])]
+          .find(el => el.dataset.chipKey === target.key)
+          ?.querySelector<HTMLElement>('button')
+    const next = chip ?? target.fallback
+    if (next?.isConnected)
+      next.focus()
+  })
+
+  /** Focus to restore after a removal: the chip `key` if it's still there, else the Filter button (or the nearest control). */
+  const planFocus = (key?: string) => {
+    const container = containerRef.current
+    if (!container)
+      return
+    const scope = container.closest('[data-slot="activity-toolbar"]') ?? container.parentElement
+    const fallback = filterButtonIn(scope) ?? (scope ? focusableNeighbour(container, scope) : null)
+    focusAfterRef.current = { key, fallback }
+  }
 
   const labelFor: Record<ActivityFacetField, (v: string) => string> = {
     verbs: v => ownValue<string>(VERB_LABELS, v) ?? v,
     kinds: v => v,
-    actors: v => actorOptionLabel(v, actorNames),
+    actors: v => actorOptionLabel(v, actorNames, showSystemDetails, systemActorNames),
     names: v => v,
     interfaces: interfaceName,
   }
@@ -401,13 +451,14 @@ export function ActivityActiveFilters({ className }: { className?: string }) {
     return null
 
   return (
-    <div className={cn('relative flex flex-wrap items-center gap-1.5', className)} data-slot="activity-active-filters">
+    <div ref={containerRef} className={cn('relative flex flex-wrap items-center gap-1.5', className)} data-slot="activity-active-filters">
       <AnimatePresence initial={false} mode="popLayout">
-        {chips.map(chip => (
+        {chips.map((chip, index) => (
           <motion.div
             key={chip.key}
             {...motionProps}
             data-slot="activity-filter-chip"
+            data-chip-key={chip.key}
             className="bg-background inline-flex h-6 max-w-full items-center gap-1 rounded-md border pr-0.5 pl-2 text-xs"
           >
             {chip.label && <span className="text-muted-foreground shrink-0">{chip.label}</span>}
@@ -416,7 +467,10 @@ export function ActivityActiveFilters({ className }: { className?: string }) {
               type="button"
               aria-label={chip.remove}
               className="text-muted-foreground hover:text-foreground hover:bg-muted focus-visible:ring-ring flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:outline-none"
-              onClick={chip.onRemove}
+              onClick={() => {
+                planFocus((chips[index + 1] ?? chips[index - 1])?.key)
+                chip.onRemove()
+              }}
             >
               <Icon icon={X} size={12} aria-hidden />
             </button>
@@ -426,7 +480,10 @@ export function ActivityActiveFilters({ className }: { className?: string }) {
       <button
         type="button"
         className="text-muted-foreground hover:text-foreground focus-visible:ring-ring h-6 cursor-pointer rounded-sm px-1.5 text-xs transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:outline-none"
-        onClick={clearFilters}
+        onClick={() => {
+          planFocus()
+          clearFilters()
+        }}
       >
         Clear filters
       </button>

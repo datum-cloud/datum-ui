@@ -15,7 +15,8 @@
  * names are self-asserted: render them as plain text. They are capped here.
  */
 import type { Activity, ActivityLink, ResourceRef } from '../types'
-import { actorKind, controllerName, serviceAccountName } from './actor-kind'
+import type { ActorDisplayOptions } from './actor-kind'
+import { actorKind, controllerName, serviceAccountName, SYSTEM_ACTOR_LABEL } from './actor-kind'
 
 export type SummarySegment
   = | { type: 'text', text: string }
@@ -27,6 +28,8 @@ export type SummarySegment
       marker: string
       /** `text` is a display name substituted for `marker`. */
       substituted: boolean
+      /** Set when `text` is "You" / "you" for the viewer (`currentUserSegments`): the name it replaced. */
+      replaced?: string
       link: ActivityLink
     }
 
@@ -195,16 +198,21 @@ export interface LeadingActor {
  * the actor's name, email or display name. Anything else (a sentence that
  * starts with the resource, say) returns undefined and should be shown whole.
  */
-export function splitLeadingActor(activity: Pick<Activity, 'spec'>, segments: SummarySegment[] = summarySegments(activity)): LeadingActor | undefined {
+export function splitLeadingActor(
+  activity: Pick<Activity, 'spec'>,
+  segments: SummarySegment[] = summarySegments(activity),
+  options: ActorDisplayOptions = {},
+): LeadingActor | undefined {
   const first = segments[0]
   const actor = activity.spec?.actor
   if (!first || !actor)
     return undefined
-  const label = actorLabel(activity)
-  const names = [actor.name, actor.email, cleanDisplayName(actor.displayName), label].filter((v): v is string => !!v)
+  const label = actorLabel(activity, options)
+  const ownName = actorLabel(activity, { systemDetails: true })
+  const names = [actor.name, actor.email, cleanDisplayName(actor.displayName), ownName].filter((v): v is string => !!v)
   if (first.type === 'link') {
-    if (names.includes(first.marker) || names.includes(first.text))
-      return { name: first.text, linked: true, rest: segments.slice(1) }
+    if (names.includes(first.marker) || names.includes(first.replaced ?? first.text))
+      return { name: label === ownName ? first.text : label, linked: true, rest: segments.slice(1) }
     return undefined
   }
   // Longest first, so an email wins over a name it starts with.
@@ -250,11 +258,14 @@ export function shortActorName(name: string | undefined): string {
  * Visible name for an actor: the server-populated display name, else the
  * (shortened) actor name, usually the email for people.
  */
-export function actorLabel(activity: Pick<Activity, 'spec'>): string {
+export function actorLabel(activity: Pick<Activity, 'spec'>, options: ActorDisplayOptions = {}): string {
   const actor = activity.spec?.actor
+  const kind = actorKind(activity)
+  if (kind === 'system' && !options.systemDetails)
+    return SYSTEM_ACTOR_LABEL
   if (!actor)
     return 'Unknown'
-  if (actorKind(activity) === 'serviceaccount')
+  if (kind === 'serviceaccount')
     return serviceAccountName(actor.name)
   return cleanDisplayName(actor.displayName) || shortActorName(actor.name)
 }
@@ -263,11 +274,11 @@ export function actorLabel(activity: Pick<Activity, 'spec'>): string {
  * Secondary identity for tooltips / muted text: the email (or raw name) when
  * it isn't already the visible label. Undefined when there's nothing to add.
  */
-export function actorSecondary(activity: Pick<Activity, 'spec'>): string | undefined {
+export function actorSecondary(activity: Pick<Activity, 'spec'>, options: ActorDisplayOptions = {}): string | undefined {
   const actor = activity.spec?.actor
-  if (!actor)
+  if (!actor || (actorKind(activity) === 'system' && !options.systemDetails))
     return undefined
-  const label = actorLabel(activity)
+  const label = actorLabel(activity, options)
   const candidate = actor.email || actor.name
   return candidate && candidate !== label ? candidate : undefined
 }

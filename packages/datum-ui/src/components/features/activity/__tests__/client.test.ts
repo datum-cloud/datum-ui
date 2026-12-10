@@ -62,6 +62,13 @@ describe('scope paths', () => {
     expect(activityScopePath({ type: 'user', userId: 'u1' })).toBe('/apis/iam.miloapis.com/v1alpha1/users/u1/control-plane')
     expect(activityScopePath({ type: 'platform' })).toBe('')
   })
+
+  it.each(['', '.', '..'])('refuses an id that would resolve elsewhere: %j', (id) => {
+    for (const scope of [{ type: 'project', projectId: id }, { type: 'org', orgId: id }, { type: 'user', userId: id }] as const)
+      expect(() => activityScopePath(scope)).toThrow(expect.objectContaining({ status: 400 }))
+    // Dots inside an id are fine.
+    expect(activityScopePath({ type: 'project', projectId: '...' })).toContain('/projects/.../')
+  })
 })
 
 function json(body: unknown, status = 200) {

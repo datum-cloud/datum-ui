@@ -12,15 +12,18 @@
  * - A watch without resourceVersion starts at "now" (JetStream DeliverNew; no
  *   initial list, no replay). Each streamed activity's resourceVersion is its
  *   stream sequence, and a reconnect passes the last one back so the server
- *   resumes from it. On top of that, every (re)connect fetches the first page
- *   of the same query and merges it, which covers the query→watch gap and
- *   anything the resume can't.
+ *   resumes from it. On top of that, the first open, any reconnect after an
+ *   error, and a return to a hidden tab fetch the first page of the same
+ *   query and merge it, which covers the query→watch gap and anything the
+ *   resume can't. A proxy's clean idle close just resumes.
+ * - While the tab is hidden the stream is closed; it reopens on return. After
+ *   giving up (`error`), coming back online or to the tab tries again.
  * - The stream is in publish order, so late (re)published items arrive with
  *   old timestamps: `matchActivity` re-checks the time range and drops them.
  * - The server ignores CEL for watches (milo-os/activity#262) and only
  *   `spec.changeSource` works as a field selector, so every streamed item is
  *   re-checked with `matchActivity`; items only the server can judge (raw CEL
- *   or search) trigger a debounced first-page fetch instead.
+ *   or search) trigger a throttled first-page fetch instead.
  */
 import type { RefObject } from 'react'
 import type { Activity, ActivityClient, ActivityListRequest, ActivityTimeRange } from '../types'
@@ -38,7 +41,7 @@ const MAX_ERROR_ATTEMPTS = 8
 const CLEAN_RECONNECT_MS = 500
 /** A clean close sooner than this after opening counts as a failure (no tight loops). */
 const MIN_HEALTHY_STREAM_MS = 2_000
-export const GAP_FILL_DEBOUNCE_MS = 1_500
+export const GAP_FILL_THROTTLE_MS = 1_500
 
 /** The query a stream serves, captured when it starts. */
 export interface ActivityLiveQuery {
@@ -80,6 +83,18 @@ export function useActivityLive(options: {
     let resourceVersion: string | undefined
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     let gapTimer: ReturnType<typeof setTimeout> | undefined
+    /** The open (or opening) stream; aborted to pause it while the tab is hidden. */
+    let connection: AbortController | undefined
+    /** The tab is hidden: no stream until it is visible again. */
+    let paused = false
+    /**
+     * Fetch page 1 once the next stream opens: on the first open, after an
+     * error (or a resume point the server rejected), and after a pause. Not
+     * after a proxy's clean idle close, which resumes from the last
+     * resourceVersion: a gap-fill there would run a query every few seconds
+     * for as long as the tab is open.
+     */
+    let gapFillOnOpen = true
 
     const add = (items: Activity[]) => {
       const { fetchedIds, newestFetched, oldestFetched, complete, hold } = contextRef.current
@@ -94,9 +109,16 @@ export function useActivityLive(options: {
 
     const fetchLatest = async (s: AbortSignal) => (await client.list(request, { signal: s })).items
     const gapFill = () => void runGapFill(fetchLatest, signal, add)
+    // Throttled, not debounced: a pending fetch is never pushed back, so a
+    // steady stream of items only the server can judge still gets one
+    // fetch per interval instead of none.
     const scheduleGapFill = () => {
-      clearTimeout(gapTimer)
-      gapTimer = setTimeout(gapFill, GAP_FILL_DEBOUNCE_MS)
+      if (gapTimer !== undefined)
+        return
+      gapTimer = setTimeout(() => {
+        gapTimer = undefined
+        gapFill()
+      }, GAP_FILL_THROTTLE_MS)
     }
 
     const apply = (type: string, activity: Activity) => {
@@ -115,31 +137,44 @@ export function useActivityLive(options: {
         add([activity])
     }
 
+    /** Open a new stream, replacing any current one. */
+    function start() {
+      clearTimeout(retryTimer)
+      retryTimer = undefined
+      connection?.abort()
+      connection = new AbortController()
+      void connect(connection.signal)
+    }
+
     function backoff() {
       errorAttempts += 1
+      gapFillOnOpen = true
       if (errorAttempts > MAX_ERROR_ATTEMPTS) {
         store.setStatus('error')
         return
       }
       store.setStatus('reconnecting')
       const delay = Math.min(MAX_DELAY_MS, BASE_DELAY_MS * 2 ** (errorAttempts - 1))
-      retryTimer = setTimeout(() => void connect(), delay)
+      retryTimer = setTimeout(start, delay)
     }
 
-    async function connect() {
+    async function connect(stream: AbortSignal) {
       let openedAt = 0
       // A client that never calls onOpen is "open" at its first event.
       const opened = () => {
-        if (openedAt)
+        if (openedAt || stream.aborted)
           return
         openedAt = Date.now()
         store.setStatus('live', null)
-        gapFill()
+        if (gapFillOnOpen) {
+          gapFillOnOpen = false
+          gapFill()
+        }
       }
       try {
-        const stream = client.watch!({ scope: request.scope, fieldSelector, resourceVersion, onOpen: opened }, { signal })
-        for await (const event of stream) {
-          if (signal.aborted)
+        const events = client.watch!({ scope: request.scope, fieldSelector, resourceVersion, onOpen: opened }, { signal: stream })
+        for await (const event of events) {
+          if (stream.aborted)
             return
           opened()
           if (event.type === 'ERROR') {
@@ -155,20 +190,20 @@ export function useActivityLive(options: {
             continue
           apply(event.type, event.object)
         }
-        if (signal.aborted)
+        if (stream.aborted)
           return
         // Clean close (e.g. a proxy's idle timeout): reconnect without counting
         // it, and stay "live", unless the stream died immediately.
         if (openedAt && Date.now() - openedAt >= MIN_HEALTHY_STREAM_MS) {
           errorAttempts = 0
-          retryTimer = setTimeout(() => void connect(), CLEAN_RECONNECT_MS)
+          retryTimer = setTimeout(start, CLEAN_RECONNECT_MS)
         }
         else {
           backoff()
         }
       }
       catch (err) {
-        if (signal.aborted)
+        if (stream.aborted)
           return
         const error = err instanceof Error ? err : new Error(String(err))
         store.setStatus(store.getSnapshot().status, error)
@@ -192,11 +227,64 @@ export function useActivityLive(options: {
       }
     }
 
-    void connect()
+    const hidden = () => typeof document !== 'undefined' && document.hidden
+
+    /** After giving up (`error`), try again from scratch. */
+    const retryAfterError = () => {
+      if (paused || store.getSnapshot().status !== 'error')
+        return
+      errorAttempts = 0
+      gapFillOnOpen = true
+      store.setStatus('reconnecting')
+      start()
+    }
+
+    // A hidden tab holds no stream: it is closed on hide and reopened (with a
+    // gap-fill for what was missed) when the tab is visible again.
+    const onVisibility = () => {
+      if (hidden()) {
+        if (paused || store.getSnapshot().status === 'unavailable')
+          return
+        paused = true
+        clearTimeout(retryTimer)
+        retryTimer = undefined
+        connection?.abort()
+        connection = undefined
+        return
+      }
+      if (!paused) {
+        retryAfterError()
+        return
+      }
+      paused = false
+      gapFillOnOpen = true
+      if (store.getSnapshot().status === 'error') {
+        errorAttempts = 0
+        store.setStatus('reconnecting')
+      }
+      start()
+    }
+
+    const hasDocument = typeof document !== 'undefined'
+    const hasWindow = typeof window !== 'undefined'
+    if (hasDocument)
+      document.addEventListener('visibilitychange', onVisibility)
+    if (hasWindow)
+      window.addEventListener('online', retryAfterError)
+
+    if (hidden())
+      paused = true
+    else
+      start()
     return () => {
       controller.abort()
+      connection?.abort()
       clearTimeout(retryTimer)
       clearTimeout(gapTimer)
+      if (hasDocument)
+        document.removeEventListener('visibilitychange', onVisibility)
+      if (hasWindow)
+        window.removeEventListener('online', retryAfterError)
     }
   }, [store, enabled, queryKey, queryRef, contextRef])
 }

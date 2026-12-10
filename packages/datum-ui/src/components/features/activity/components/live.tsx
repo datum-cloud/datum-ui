@@ -1,9 +1,11 @@
 'use client'
 
+import type { RefObject } from 'react'
 import type { ActivityLiveStatus as LiveState } from '../types'
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { cn } from '../../../../utils/cn'
 import { Tooltip } from '../../../base/tooltip'
+import { focusableNeighbour } from '../utils/focus'
 import { useActivity } from './context'
 import { pulse, ringLoop } from './motion'
 
@@ -54,12 +56,12 @@ function LiveDot({ status, arrivals }: { status: LiveState, arrivals: number }) 
 /**
  * The live stream's state as quiet text beside a heading (a dot plus a word,
  * the detail in a tooltip), so it never reads as a control. Renders nothing
- * while live is off.
+ * while live is off, or when the stream isn't available.
  */
 export function ActivityLiveStatus({ className }: { className?: string }) {
   const { feed } = useActivity()
   const status = feed.liveStatus
-  if (status === 'off')
+  if (status === 'off' || status === 'unavailable')
     return null
   const { label, hint } = STATES[status]
   return (
@@ -77,47 +79,84 @@ export function ActivityLiveStatus({ className }: { className?: string }) {
 }
 
 /**
- * A small live indicator that is also the switch: a dot and "Live" while
- * streaming (click to pause), "Paused" otherwise (click to resume). Not a
- * bordered button. Disabled, with the reason in a tooltip, where live can't
- * work: a closed time range, user scope, or a client without `watch`.
+ * When the element unmounts while it holds focus, move focus to its nearest
+ * neighbour in the toolbar (or its surroundings) rather than to the page.
+ * Runs as a layout cleanup, while the element is still in the document.
  */
-export function ActivityLiveToggle({ className }: { className?: string }) {
-  const { live, setLive, liveAvailable, feed, scope } = useActivity()
-  const on = live && liveAvailable
-  const status: LiveState = on ? feed.liveStatus : 'off'
-  // Until the first page lands the stream is "off"; it still reads as Live.
-  const label = on ? STATES[status].label : 'Paused'
-  const hint = !liveAvailable
-    ? (scope.type === 'user'
-        ? 'Live updates aren\'t available for a person\'s activity.'
-        : 'Live updates need a time range that runs until now.')
-    : on ? `${STATES[status].hint}. Click to pause.` : 'Live updates are paused. Click to resume.'
+function useFocusNeighbourOnUnmount(ref: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const el = ref.current
+    return () => {
+      if (!el?.isConnected || !el.contains(document.activeElement))
+        return
+      const scope = el.closest('[data-slot="activity-toolbar"]') ?? el.parentElement?.parentElement ?? el.ownerDocument.body
+      focusableNeighbour(el, scope)?.focus()
+    }
+  }, [ref])
+}
 
-  const button = (
-    <button
-      type="button"
-      aria-pressed={on}
-      disabled={!liveAvailable}
-      onClick={() => setLive(!live)}
-      className={cn(
-        'text-muted-foreground inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs whitespace-nowrap',
-        'transition-colors duration-150 ease-out focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none',
-        liveAvailable ? 'hover:text-foreground cursor-pointer' : 'cursor-not-allowed',
-        on && 'text-foreground',
-        className,
-      )}
-      data-slot="activity-live-toggle"
-      data-status={status}
-    >
-      <LiveDot status={status} arrivals={feed.arrivals} />
-      {label}
-    </button>
-  )
-
+function LiveToggleButton({ on, status, label, hint, onToggle, arrivals, className }: {
+  on: boolean
+  status: LiveState
+  label: string
+  hint: string
+  onToggle: () => void
+  arrivals: number
+  className?: string
+}) {
+  const ref = useRef<HTMLButtonElement>(null)
+  // The switch goes away when the server refuses the stream; don't strand focus.
+  useFocusNeighbourOnUnmount(ref)
   return (
     <Tooltip message={hint}>
-      {liveAvailable ? button : <span className="inline-flex" tabIndex={0}>{button}</span>}
+      <button
+        ref={ref}
+        type="button"
+        aria-pressed={on}
+        onClick={onToggle}
+        className={cn(
+          'text-muted-foreground inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md px-3 text-xs whitespace-nowrap',
+          'transition-colors duration-150 ease-out focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none',
+          'hover:text-foreground cursor-pointer',
+          on && 'text-foreground',
+          className,
+        )}
+        data-slot="activity-live-toggle"
+        data-status={status}
+      >
+        <LiveDot status={status} arrivals={arrivals} />
+        {label}
+      </button>
     </Tooltip>
+  )
+}
+
+/**
+ * A small live indicator that is also the switch: a dot and "Live" while
+ * streaming (click to pause), "Paused" otherwise (click to resume). Not a
+ * bordered button. Renders nothing where live can't work (a closed time
+ * range, user scope, a client without `watch`) or where the stream was
+ * refused: a switch that can only say "unavailable" is noise.
+ */
+export function ActivityLiveToggle({ className }: { className?: string }) {
+  const { live, setLive, liveAvailable, feed } = useActivity()
+  const on = live && liveAvailable
+  const status: LiveState = on ? feed.liveStatus : 'off'
+  if (!liveAvailable || status === 'unavailable')
+    return null
+  // Until the first page lands the stream is "off"; it still reads as Live.
+  const label = on ? STATES[status].label : 'Paused'
+  const hint = on ? `${STATES[status].hint}. Click to pause.` : 'Live updates are paused. Click to resume.'
+
+  return (
+    <LiveToggleButton
+      on={on}
+      status={status}
+      label={label}
+      hint={hint}
+      onToggle={() => setLive(!live)}
+      arrivals={feed.arrivals}
+      className={className}
+    />
   )
 }

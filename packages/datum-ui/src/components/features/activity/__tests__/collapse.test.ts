@@ -14,6 +14,21 @@ function at(name: string, iso: string, opts: Partial<Parameters<typeof makeActiv
 }
 
 describe('collapseRuns', () => {
+  it('folds automation by any controller together unless system details are on', () => {
+    const byController = (name: string, iso: string, controller: string) => {
+      const a = at(name, iso, { actor: controller })
+      a.spec.actor.type = 'controller'
+      return a
+    }
+    const items = [
+      byController('a', '2026-10-30T12:10:00Z', 'networking.datumapis.com/gateway-controller'),
+      byController('b', '2026-10-30T12:05:00Z', 'compute.datumapis.com/instance-controller'),
+    ]
+    expect(collapseRuns(items, 'system')).toHaveLength(1)
+    expect(collapseRuns(items, 'system', undefined, { systemDetails: true })).toHaveLength(2)
+    expect(limitByRows(items, 'system', 1)).toHaveLength(2)
+  })
+
   it('folds consecutive system events by the same actor on the same resource', () => {
     const rows = collapseRuns(
       [

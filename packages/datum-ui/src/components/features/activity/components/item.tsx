@@ -6,11 +6,12 @@ import { ChevronDown } from 'lucide-react'
 import { memo } from 'react'
 import { cn } from '../../../../utils/cn'
 import { Icon } from '../../../icons/icon-wrapper'
-import { summaryDisplayText } from '../utils/summary'
+import { summaryPlainText } from '../utils/current-user'
 import { detectVerb, VERB_LABELS } from '../utils/verb'
-import { ActivityActor } from './actor'
+import { ActivityActor, ActivityInterfaceTag } from './actor'
+import { useActivityStable } from './context'
 import { ActivityRowActions } from './filter-actions'
-import { ActivitySummaryText, ActivityTime, ActivityVia } from './parts'
+import { ActivitySummaryText, ActivityTime } from './parts'
 
 export interface ActivityItemProps {
   activity: Activity
@@ -22,7 +23,7 @@ export interface ActivityItemProps {
   verb?: boolean
   /**
    * How the change was made, when it wasn't the console: a badge on the
-   * mark's corner and "via CLI" after the sentence (comfortable only).
+   * mark's corner and a "CLI" tag beside the time (comfortable only).
    * Default true.
    */
   via?: boolean
@@ -66,7 +67,7 @@ const VERB_CHIP = 'border-border text-muted-foreground shrink-0 rounded-sm borde
 /**
  * One activity as one sentence.
  *
- *   comfortable  (mark) Alice Nguyen updated HTTPProxy api-gateway via CLI  +2 similar     3m ⌄ ⋮
+ *   comfortable  (mark) Alice Nguyen updated HTTPProxy api-gateway  +2 similar   >_ CLI  3m ⌄ ⋮
  *   compact       │mark  Alice Nguyen updated HTTPProxy api-gateway · 3m
  *
  * Names carry the sentence in medium weight; the rest is quiet. Comfortable
@@ -99,7 +100,11 @@ function ActivityItemInner({
   className,
 }: ActivityItemProps) {
   const compact = density === 'compact'
-  const text = summaryDisplayText(activity)
+  const { currentUser, showSystemDetails: systemDetails } = useActivityStable()
+  // Hover text keeps the viewer's name; the button is named as the row reads
+  // ("You updated …"). Both name automation as the row does ("Datum").
+  const text = summaryPlainText(activity, { systemDetails })
+  const spoken = currentUser ? summaryPlainText(activity, { currentUser, systemDetails }) : text
   // Content sits above the stretched button and lets clicks fall through.
   const passThrough = onOpen ? 'pointer-events-none relative' : 'relative'
   const detected = verb ? detectVerb(activity.spec?.summary) : undefined
@@ -111,7 +116,7 @@ function ActivityItemInner({
     <button
       type="button"
       className="focus-visible:ring-ring absolute inset-0 cursor-pointer rounded-md focus-visible:ring-2 focus-visible:outline-none"
-      aria-label={`Show details: ${text || 'activity'}`}
+      aria-label={`Show details: ${spoken || 'activity'}`}
       // In place, the button is a disclosure; otherwise it opens the sheet.
       {...(expandable
         ? { 'aria-expanded': selected, 'aria-controls': selected ? detailId : undefined }
@@ -195,30 +200,39 @@ function ActivityItemInner({
               <ActivityActor activity={activity} size="lg" interfaceBadge={via} />
             </span>
           ))}
-      {/* 20px lines centred on the 28px mark; a long sentence wraps beneath its first line. */}
-      <p className={cn(passThrough, 'min-w-0 flex-1 py-1 text-sm leading-5 [overflow-wrap:anywhere]')}>
-        <ActivitySummaryText activity={activity} links={links} omitActor={threaded} />
-        {via && !threaded && <ActivityVia activity={activity} />}
-        {similarToggle && (
-          <>
-            {' '}
-            <span className="ml-1 inline-flex">{similarToggle}</span>
-          </>
+      {/*
+        20px lines centred on the 28px mark; a long sentence wraps beneath its first line.
+        Narrow, the time goes under the sentence so the sentence gets the width.
+      */}
+      <div className="flex min-w-0 flex-1 flex-col @lg/activity:flex-row @lg/activity:items-start">
+        <p className={cn(passThrough, 'min-w-0 flex-1 py-1 text-sm leading-5 [overflow-wrap:anywhere]')}>
+          <ActivitySummaryText activity={activity} links={links} omitActor={threaded} />
+          {similarToggle && (
+            <>
+              {' '}
+              <span className="ml-1 inline-flex">{similarToggle}</span>
+            </>
+          )}
+        </p>
+        {(verbLabel || timestamp || (expandable && onOpen) || (via && !threaded)) && (
+          <span className={cn(passThrough, '-mt-1 flex shrink-0 items-center gap-1.5 pb-1 @lg/activity:mt-0 @lg/activity:h-7 @lg/activity:pb-0 @lg/activity:pl-2')}>
+            {verbLabel && <span className={VERB_CHIP} data-slot="activity-verb">{verbLabel}</span>}
+            {/* How it was made, beside the time (a thread's header says it once for its rows). */}
+            {via && !threaded && <ActivityInterfaceTag activity={activity} className="@lg/activity:mr-1" />}
+            {timestamp && <ActivityTime activity={activity} mode={timestamp} className="@lg/activity:min-w-8 @lg/activity:text-right" />}
+            {expandable && onOpen && (
+              <Icon
+                icon={ChevronDown}
+                size={14}
+                aria-hidden
+                data-slot="activity-item-chevron"
+                // Narrow, the whole row is the tap target; the chevron would only take width.
+                className={cn('text-muted-foreground hidden transition-transform duration-150 ease-out motion-reduce:transition-none @lg/activity:block', selected && 'rotate-180')}
+              />
+            )}
+          </span>
         )}
-      </p>
-      <span className={cn(passThrough, 'flex h-7 shrink-0 items-center gap-1.5 pl-2')}>
-        {verbLabel && <span className={VERB_CHIP} data-slot="activity-verb">{verbLabel}</span>}
-        {timestamp && <ActivityTime activity={activity} mode={timestamp} className="min-w-8 text-right" />}
-        {expandable && onOpen && (
-          <Icon
-            icon={ChevronDown}
-            size={14}
-            aria-hidden
-            data-slot="activity-item-chevron"
-            className={cn('text-muted-foreground transition-transform duration-150 ease-out motion-reduce:transition-none', selected && 'rotate-180')}
-          />
-        )}
-      </span>
+      </div>
       {filterActions && (
         <span className="relative -mr-1 flex h-7 shrink-0 items-center">
           <ActivityRowActions activity={activity} />

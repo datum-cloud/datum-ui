@@ -1,5 +1,6 @@
 'use client'
 
+import type { Transition } from 'motion/react'
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import type { Activity } from '../types'
 import type { ActivityCollapseMode, CollapsedActivityRow } from '../utils/collapse'
@@ -7,21 +8,23 @@ import type { ActivityResourceGroup } from '../utils/group'
 import type { ActivityThread } from '../utils/thread'
 import type { ActivityDensity, ActivityDetailMode, ActivityTimestampMode } from './types'
 import { ArrowUp, RefreshCw, TriangleAlert } from 'lucide-react'
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '../../../../utils/cn'
 import { Button } from '../../../base/button'
 import { Icon } from '../../../icons/icon-wrapper'
 import { collapseRuns, limitByRows } from '../utils/collapse'
+import { actorIdentity, CURRENT_USER_LABELS, isCurrentUserActor } from '../utils/current-user'
 import { groupByDay, groupByDayAndResource } from '../utils/group'
 import { interfaceLabel } from '../utils/interface'
 import { activityIdentity, newActivitiesLabel } from '../utils/live'
-import { actorLabel } from '../utils/summary'
+import { actorLabel, actorSecondary } from '../utils/summary'
 import { spansTenants, THREAD_PREVIEW_ROWS, threadRows } from '../utils/thread'
 import { ActivityActor } from './actor'
 import { useActivity, useActivityStable, useRegisterPart } from './context'
 import { ActivityInlineDetail } from './detail'
 import { ActivityItem } from './item'
-import { enterLiveItem, fadeIn, fadeOutHighlight, prefersReducedMotion } from './motion'
+import { enterLiveItem, fadeIn, fadeOutHighlight, inlineDetailTransition, prefersReducedMotion } from './motion'
 import { ActivityAnchor } from './parts'
 import { ActivityEmpty, ActivityError, ActivitySkeleton } from './states'
 import { ActivityViewAll } from './view-all'
@@ -105,11 +108,13 @@ function DayHeader({ id, label, compact, level }: {
       id={id}
       data-slot="activity-day-header"
       className={cn(
-        'bg-background sticky top-0 z-1 font-medium',
+        // Sticky, so it must be opaque. It paints the host's surface: set
+        // --activity-surface when the feed sits on something other than the
+        // page background (a card, a panel).
+        'sticky top-0 z-1 bg-(--activity-surface,var(--background)) font-medium',
         compact
           ? 'text-muted-foreground px-2 pt-3 pb-1.5 text-xs'
-          // Pages: a heading in its own right, with room above (less for the first).
-          : 'text-foreground px-3 pt-7 pb-2 text-sm group-first/day:pt-2',
+          : 'text-foreground px-3 py-2 text-sm',
       )}
     >
       {label}
@@ -125,6 +130,9 @@ function ThreadHeader({ activity, actor, via, tenant }: {
   /** Named when the feed's rows belong to more than one tenant. */
   tenant: boolean
 }) {
+  const { currentUser, showSystemDetails } = useActivityStable()
+  const display = { systemDetails: showSystemDetails }
+  const you = isCurrentUserActor(activity, currentUser)
   const type = activity.spec?.interface?.type
   // The console is the default, so not worth saying (as in a row's sentence).
   const through = via && type && type !== 'console' ? interfaceLabel({ type }) : undefined
@@ -133,7 +141,9 @@ function ThreadHeader({ activity, actor, via, tenant }: {
     <div className="flex items-start gap-3 px-3 py-1.5" data-slot="activity-thread-header">
       {actor && <ActivityActor activity={activity} size="lg" interfaceBadge={via} />}
       <p className="min-w-0 flex-1 py-1 text-sm leading-5 [overflow-wrap:anywhere]">
-        <span className="text-foreground font-medium">{actorLabel(activity)}</span>
+        <span className="text-foreground font-medium" title={you ? actorIdentity(activity) : actorSecondary(activity, display)}>
+          {you ? CURRENT_USER_LABELS.subject : actorLabel(activity, display)}
+        </span>
         {through && <span className="text-muted-foreground">{` ${through}`}</span>}
         {tenantName && (
           <>
@@ -237,6 +247,34 @@ export interface ActivityFeedViewAll {
   label?: string
 }
 
+/**
+ * Grows an inline detail open and shrinks it closed. While it leaves it is
+ * inert and hidden from assistive tech, and gives up the detail's id, so the
+ * row opening next is the only detail anyone can reach.
+ */
+function InlineDetailMotion({ transition, children }: {
+  transition: Transition
+  children: (present: boolean) => ReactNode
+}) {
+  const present = useIsPresent()
+  return (
+    <motion.div
+      data-slot="activity-inline-detail-motion"
+      initial={{ height: 0, opacity: 0 }}
+      animate={{ height: 'auto', opacity: 1 }}
+      exit={{ height: 0, opacity: 0 }}
+      transition={transition}
+      // Clipped so the height can animate. The detail's own padding leaves
+      // room for focus rings, and its menus and tooltips render in portals.
+      className="overflow-hidden"
+      inert={!present}
+      aria-hidden={present ? undefined : true}
+    >
+      {children(present)}
+    </motion.div>
+  )
+}
+
 export interface ActivityFeedProps {
   /** `comfortable` for pages, `compact` for panels and narrow columns. Default `comfortable`. */
   'density'?: ActivityDensity
@@ -255,8 +293,8 @@ export interface ActivityFeedProps {
   'verb'?: boolean
   /**
    * How a change was made, when it wasn't the console: a badge on the mark's
-   * corner and "via CLI" after the sentence, or in a thread's header
-   * (comfortable only). Default true.
+   * corner and a tag beside the time (">_ CLI"), or "via CLI" in a thread's
+   * header (comfortable only). Default true.
    */
   'via'?: boolean
   /**
@@ -345,7 +383,9 @@ export function ActivityFeed({
     clearFilters,
     mounted,
   } = useActivity()
-  const { registerTopVisible } = useActivityStable()
+  const { registerTopVisible, showSystemDetails: systemDetails } = useActivityStable()
+  // Folding and threading treat automation as one actor unless staff asked for detail.
+  const display = useMemo(() => ({ systemDetails }), [systemDetails])
   const compact = density === 'compact'
   const inline = detail === 'inline'
   // An inline feed is its own detail: Root looks up a shared link's activity for it.
@@ -371,16 +411,19 @@ export function ActivityFeed({
 
   // `limit` counts visible rows (after folding), not fetched activities.
   const items = useMemo(
-    () => limitByRows(feed.activities, collapse, limit),
-    [feed.activities, collapse, limit],
+    () => limitByRows(feed.activities, collapse, limit, undefined, display),
+    [feed.activities, collapse, limit, display],
   )
   // Grouping only reruns when the rows or the layout change, not on every tick.
   const resourceSections = useMemo(() => (grouped ? groupByDayAndResource(items) : null), [grouped, items])
   const daySections = useMemo(
-    () => (!grouped && showDays ? groupByDay(items).map(s => ({ ...s, rows: collapseRuns(s.items, collapse) })) : null),
-    [grouped, showDays, items, collapse],
+    () => (!grouped && showDays ? groupByDay(items).map(s => ({ ...s, rows: collapseRuns(s.items, collapse, undefined, display) })) : null),
+    [grouped, showDays, items, collapse, display],
   )
-  const flatRows = useMemo(() => (!grouped && !showDays ? collapseRuns(items, collapse) : null), [grouped, showDays, items, collapse])
+  const flatRows = useMemo(
+    () => (!grouped && !showDays ? collapseRuns(items, collapse, undefined, display) : null),
+    [grouped, showDays, items, collapse, display],
+  )
   const multiTenant = useMemo(() => threaded && spansTenants(items), [threaded, items])
 
   // --- live: hold arrivals while the top is out of view -------------------------
@@ -475,6 +518,8 @@ export function ActivityFeed({
   const open = useCallback((activity: Activity) => openRef.current(activity), [])
   const clickable = inline || mounted.detail || !!onItemClick
   const detailId = `${baseId}-detail`
+  const reduceMotion = useReducedMotion()
+  const detailTransition = inlineDetailTransition(!!reduceMotion)
   const isSelected = (activity: Activity) => !!selectedName && activity.metadata?.name === selectedName
 
   // Stable, so it doesn't defeat the rows' memo.
@@ -532,12 +577,24 @@ export function ActivityFeed({
     />
   )
 
-  /** The open row's detail, beneath it and in line with its sentence. */
-  const renderInlineDetail = (activity: Activity, rowDensity: ActivityDensity = density) => inline && isSelected(activity) && (
-    // In line with the sentence; on a phone it takes the row's full width instead.
-    <div className={cn('pb-2', rowDensity === 'compact' ? 'pr-2' : 'pr-3', !actor ? 'pl-3' : rowDensity === 'compact' ? 'pl-[2.125rem]' : 'pl-3 sm:pl-[3.25rem]')}>
-      <ActivityInlineDetail id={detailId} activity={activity} rawObject={rawObject} filterActions={actions} />
-    </div>
+  /**
+   * The open row's detail, beneath it and in line with its sentence. It grows
+   * open and shrinks closed (height and opacity); a detail that is open on
+   * load (a shared link) just appears.
+   */
+  const renderInlineDetail = (activity: Activity, rowDensity: ActivityDensity = density) => inline && (
+    <AnimatePresence initial={false}>
+      {isSelected(activity) && (
+        <InlineDetailMotion key="detail" transition={detailTransition}>
+          {present => (
+            // In line with the sentence; on a phone it takes the row's full width instead.
+            <div className={cn('pb-2', rowDensity === 'compact' ? 'pr-2' : 'pr-3', !actor ? 'pl-3' : rowDensity === 'compact' ? 'pl-[2.125rem]' : 'pl-3 sm:pl-[3.25rem]')}>
+              <ActivityInlineDetail id={present ? detailId : undefined} activity={activity} rawObject={rawObject} filterActions={actions} />
+            </div>
+          )}
+        </InlineDetailMotion>
+      )}
+    </AnimatePresence>
   )
 
   /** One run: its head (with "+N similar" inside) and, when open, the rows folded under it. */
@@ -594,7 +651,7 @@ export function ActivityFeed({
 
   /** Articles for one feed: single rows and threads, with any expanded rows. */
   const renderRuns = (rows: CollapsedActivityRow[], last: boolean, complete: boolean, options: RowOptions = {}) => {
-    const groups = (threaded ? threadRows(rows) : rows.map(row => ({ key: row.key, head: row.head, rows: [row] }))).map((thread) => {
+    const groups = (threaded ? threadRows(rows, display) : rows.map(row => ({ key: row.key, head: row.head, rows: [row] }))).map((thread) => {
       const isThread = thread.rows.length > 1
       const long = thread.rows.length > THREAD_PREVIEW_ROWS
       const expanded = long && (openThreads.has(thread.key) || thread.rows.slice(THREAD_PREVIEW_ROWS).some(row => isSelected(row.head) || holdsSelected(row)))
@@ -625,7 +682,7 @@ export function ActivityFeed({
   if (resourceSections) {
     const sections = resourceSections
     list = sections.map((section, si) => (
-      <div key={section.key} className="group/day">
+      <div key={section.key} className={cn('group/day', !compact && 'not-first:mt-5')}>
         {showDays && (
           <DayHeader
             label={section.label}
@@ -669,7 +726,7 @@ export function ActivityFeed({
       // The header gives the date, so earlier days only need the time of day.
       const time: ActivityTimestampMode = timestamp === 'relative' && !compact && section.key !== 'today' ? 'clock' : timestamp
       return (
-        <div key={section.key} className="group/day">
+        <div key={section.key} className={cn('group/day', !compact && 'not-first:mt-5')}>
           <DayHeader id={labelId} label={section.label} compact={compact} level={level} />
           <div className={rowsClass} {...feedProps({ labelledBy: labelId }, last)}>
             {renderRuns(section.rows, last, complete, { timestamp: time })}
@@ -733,7 +790,8 @@ export function ActivityFeed({
       ref={rootRef}
       data-slot="activity-feed"
       data-density={density}
-      className={cn('relative flex flex-col', className)}
+      // A container, so rows lay out for the width the feed gets (a phone, a side panel), not the window's.
+      className={cn('@container/activity relative flex flex-col', className)}
       onKeyDown={onKeyDown}
     >
       {/* "Is the top in view" sentinel. */}

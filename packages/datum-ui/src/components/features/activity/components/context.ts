@@ -2,6 +2,7 @@
 
 import type { ElementType } from 'react'
 import type { ActivityFacetField } from '../types'
+import type { ActivityCurrentUser } from '../utils/current-user'
 import type { ActivityContextValue, ActivityLinkResolver } from './types'
 import { createContext, use, useEffect } from 'react'
 
@@ -24,6 +25,9 @@ export type ActivityPart = 'detail' | 'filters'
 export interface ActivityStableContextValue {
   resolveLink: ActivityLinkResolver | undefined
   linkComponent: ElementType | undefined
+  currentUser: ActivityCurrentUser | undefined
+  /** Root's `showSystemDetails`. */
+  showSystemDetails: boolean
   /** "Only this" / "Exclude" for a value. */
   applyFilterAction: (action: 'only' | 'exclude', field: ActivityFacetField, value: string) => void
   /** Register a mounted part; returns the unregister function. */

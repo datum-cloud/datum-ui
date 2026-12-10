@@ -42,6 +42,17 @@ describe('threadRows', () => {
     expect(grown!.key).toBe('a3')
   })
 
+  it('makes one "Datum" thread of consecutive automation, one per controller with system details', () => {
+    const rows = ['networking.datumapis.com/gateway-controller', 'compute.datumapis.com/instance-controller'].map((controller, i) => {
+      const r = row(`c${i + 1}`, controller)
+      r.head.spec.actor.type = 'controller'
+      r.head.spec.changeSource = 'system'
+      return r
+    })
+    expect(threadRows(rows)).toHaveLength(1)
+    expect(threadRows(rows, { systemDetails: true })).toHaveLength(2)
+  })
+
   it('threads folded runs as single rows', () => {
     const activities = [1, 2, 3].map(i => makeActivity({ name: `s${i}`, actor: 'ctl', changeSource: 'system', timestamp: at(30 - i) }))
     const other = makeActivity({ name: 's4', actor: 'ctl', changeSource: 'system', timestamp: at(20), resourceName: 'other' })
@@ -85,8 +96,8 @@ describe('splitLeadingActor', () => {
 
   it('finds the actor as opening text: a raw name, an email or a display name', () => {
     /** The actor's name, then the rest of the sentence as written. */
-    const split = (a: ReturnType<typeof makeActivity>) => {
-      const lead = splitLeadingActor(a)
+    const split = (a: ReturnType<typeof makeActivity>, systemDetails = true) => {
+      const lead = splitLeadingActor(a, undefined, { systemDetails })
       return lead && [lead.name, lead.linked, lead.rest.map(s => s.text).join('')]
     }
     const raw = makeActivity({ name: 'r', actor: 'gateway-controller', summary: 'gateway-controller updated HTTPProxy api' })
@@ -96,6 +107,8 @@ describe('splitLeadingActor', () => {
     const grouped = makeActivity({ name: 'g', actor: 'compute.datumapis.com/instance-controller', summary: 'compute.datumapis.com/instance-controller scaled Workload web' })
     grouped.spec.actor.type = 'controller'
     expect(split(grouped)).toEqual(['instance-controller', false, ' scaled Workload web'])
+    // Without system details, it's Datum, still matched by its own name.
+    expect(split(grouped, false)).toEqual(['Datum', false, ' scaled Workload web'])
 
     const sa = makeActivity({ name: 's', actor: 'deployer@acme.iam.datumapis.com', summary: 'deployer@acme.iam.datumapis.com patched Workload web' })
     sa.spec.actor.type = 'serviceaccount'

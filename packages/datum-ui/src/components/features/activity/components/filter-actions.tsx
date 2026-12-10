@@ -13,6 +13,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../../dropdown'
+import { actorKind } from '../utils/actor-kind'
 import { actorLabel } from '../utils/summary'
 import { useActivityStable } from './context'
 
@@ -23,11 +24,14 @@ interface Target {
   display: string
 }
 
-function targets(activity: Activity): Target[] {
+function targets(activity: Activity, systemDetails: boolean): Target[] {
   const out: Target[] = []
   const actor = activity.spec?.actor?.name
-  if (actor)
-    out.push({ field: 'actors', label: 'Actor', value: actor, display: actorLabel(activity) })
+  // Automation is one "Datum" unless staff asked for detail; filtering by one
+  // controller's name would contradict that (the "Show system activity"
+  // switch, `changeSource`, covers it).
+  if (actor && (systemDetails || actorKind(activity) !== 'system'))
+    out.push({ field: 'actors', label: 'Actor', value: actor, display: actorLabel(activity, { systemDetails }) })
   const kind = activity.spec?.resource?.kind
   if (kind)
     out.push({ field: 'kinds', label: 'Resource type', value: kind, display: kind })
@@ -42,8 +46,8 @@ function targets(activity: Activity): Target[] {
  * Revealed on row hover or keyboard focus; always visible on touch screens.
  */
 export function ActivityRowActions({ activity }: { activity: Activity }) {
-  const { applyFilterAction } = useActivityStable()
-  const items = targets(activity)
+  const { applyFilterAction, showSystemDetails } = useActivityStable()
+  const items = targets(activity, showSystemDetails)
   if (items.length === 0)
     return null
   return (

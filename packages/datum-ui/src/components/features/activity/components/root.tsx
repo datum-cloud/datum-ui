@@ -1,6 +1,7 @@
 'use client'
 
 import type { Activity, ActivityClient, ActivityFacetField, ActivityFilters, ActivityTimeRange } from '../types'
+import type { ActivityCurrentUser } from '../utils/current-user'
 import type { ActivityPart, ActivityStableContextValue } from './context'
 import type { ActivityContextValue, ActivityFiltersChange, ActivityRootProps, ActivitySelectedStatus } from './types'
 import { useCallback, useMemo, useRef, useState } from 'react'
@@ -8,6 +9,7 @@ import { cn } from '../../../../utils/cn'
 import { useControllableState } from '../../../base/hooks'
 import { useActivityByName } from '../hooks/use-activity-by-name'
 import { useActivityFeed } from '../hooks/use-activity-feed'
+import { systemActorNames } from '../utils/actor-kind'
 import { activityFilterCount, applyActivityFilterAction, DEFAULT_ACTIVITY_FILTERS, mergeActivityFilters } from '../utils/filters'
 import { actorDisplayNames } from '../utils/summary'
 import { DEFAULT_ACTIVITY_TIME_RANGE, isOpenEndedTimeRange } from '../utils/time-range'
@@ -21,6 +23,15 @@ let warnedNoClient = false
 /** Stands in when only a precomputed `feed` is given; never called (the hooks are disabled). */
 const NO_CLIENT: ActivityClient = {
   list: () => Promise.resolve({ items: [] }),
+}
+
+/** Keep `prev` while it already holds every name in `next`, so consumers see a stable set. */
+function mergeSet(prev: ReadonlySet<string>, next: ReadonlySet<string>): ReadonlySet<string> {
+  for (const name of next) {
+    if (!prev.has(name))
+      return new Set([...prev, ...next])
+  }
+  return prev
 }
 
 /** Keep `prev` while `next` holds the same names, so consumers see a stable object. */
@@ -57,6 +68,8 @@ export function ActivityRoot({
   collapse,
   resolveLink,
   linkComponent,
+  currentUser: currentUserProp,
+  showSystemDetails = false,
   feed: feedProp,
   className,
   children,
@@ -158,6 +171,15 @@ export function ActivityRoot({
   const mergedNames = mergeNames(actorNames, seenNames)
   if (mergedNames !== actorNames)
     setActorNames(mergedNames)
+  // Likewise the actor names seen as automation, so a chip for one keeps reading "Datum".
+  const seenSystem = useMemo(
+    () => systemActorNames(selectedActivity ? [...feed.activities, selectedActivity] : feed.activities),
+    [feed.activities, selectedActivity],
+  )
+  const [systemActors, setSystemActors] = useState<ReadonlySet<string>>(seenSystem)
+  const mergedSystem = mergeSet(systemActors, seenSystem)
+  if (mergedSystem !== systemActors)
+    setSystemActors(mergedSystem)
 
   const updateFilters = useCallback((update: ActivityFiltersChange) => setFilters(update), [setFilters])
   const clearFilters = useCallback(() => setFilters({ changeSource: 'all' }), [setFilters])
@@ -171,13 +193,22 @@ export function ActivityRoot({
     [setFilters],
   )
 
+  // Compared by content, so an object written inline doesn't re-render every row.
+  const { uid: viewerUid, username: viewerUsername, email: viewerEmail } = currentUserProp ?? {}
+  const currentUser = useMemo<ActivityCurrentUser | undefined>(
+    () => (viewerUid || viewerUsername || viewerEmail ? { uid: viewerUid, username: viewerUsername, email: viewerEmail } : undefined),
+    [viewerUid, viewerUsername, viewerEmail],
+  )
+
   const stable = useMemo<ActivityStableContextValue>(() => ({
     resolveLink,
     linkComponent,
+    currentUser,
+    showSystemDetails,
     applyFilterAction,
     registerPart,
     registerTopVisible,
-  }), [resolveLink, linkComponent, applyFilterAction, registerPart, registerTopVisible])
+  }), [resolveLink, linkComponent, currentUser, showSystemDetails, applyFilterAction, registerPart, registerTopVisible])
 
   const mounted = useMemo(() => ({ detail: parts.detail > 0, filters: parts.filters > 0 }), [parts.detail, parts.filters])
 
@@ -209,7 +240,9 @@ export function ActivityRoot({
     collapse,
     resolveLink,
     linkComponent,
+    currentUser,
     actorNames: mergedNames,
+    systemActorNames: mergedSystem,
     mounted,
   }), [
     client,
@@ -237,13 +270,21 @@ export function ActivityRoot({
     collapse,
     resolveLink,
     linkComponent,
+    currentUser,
     mergedNames,
+    mergedSystem,
     mounted,
   ])
 
   return (
     <ActivityStableContext value={stable}>
       <ActivityContext value={value}>
+        {/*
+          Not a size container: one ignores its content's width, so Root would
+          collapse in a shrink-to-fit parent (an inline header, a popover)
+          around a lone Activity.Summary. The Toolbar and the Feed are each
+          their own `activity` container instead.
+        */}
         <div data-slot="activity-root" className={cn('flex h-full min-h-0 w-full flex-col', className)}>
           {children}
         </div>

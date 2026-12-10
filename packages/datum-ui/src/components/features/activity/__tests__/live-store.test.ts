@@ -1,6 +1,6 @@
 import type { ActivityLiveAddContext } from '../utils/live-store'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createActivityLiveStore, MAX_STREAMED } from '../utils/live-store'
+import { createActivityLiveStore, MAX_STREAMED, MAX_STREAMED_HARD } from '../utils/live-store'
 import { makeActivity } from './helpers'
 
 function at(name: string, minute: number) {
@@ -90,10 +90,33 @@ describe('activity live store', () => {
     expect(store.getSnapshot().held.size).toBe(0)
   })
 
-  it('caps the buffer', () => {
+  it('asks to re-anchor past the cap instead of evicting, and caps only memory', () => {
     const store = createActivityLiveStore()
-    store.add(Array.from({ length: MAX_STREAMED + 20 }, (_, i) => at(`x${i}`, 30)), ctx())
-    expect(store.getSnapshot().streamed).toHaveLength(MAX_STREAMED)
+    store.add(Array.from({ length: MAX_STREAMED }, (_, i) => at(`x${i}`, 30)), ctx())
+    expect(store.getSnapshot().overflowed).toBe(false)
+    store.add([at('one-more', 31)], ctx())
+    expect(store.getSnapshot().streamed).toHaveLength(MAX_STREAMED + 1)
+    expect(store.getSnapshot().overflowed).toBe(true)
+    store.add(Array.from({ length: MAX_STREAMED_HARD }, (_, i) => at(`y${i}`, 32)), ctx())
+    expect(store.getSnapshot().streamed).toHaveLength(MAX_STREAMED_HARD)
+  })
+
+  it('rebases onto a fresh first page: keeps newer and in-window items, drops the rest', () => {
+    const store = createActivityLiveStore()
+    store.add([at('newer', 40), at('on-page', 35), at('in-window', 33), at('older', 20)], ctx({ hold: true }))
+    store.add(Array.from({ length: MAX_STREAMED }, (_, i) => at(`x${i}`, 15)), ctx())
+    expect(store.getSnapshot().overflowed).toBe(true)
+    const page = new Set(['uid-on-page'])
+    store.rebase({ isFetched: id => page.has(id), oldestFetched: Date.UTC(2026, 9, 30, 12, 30), complete: false })
+    const snap = store.getSnapshot()
+    expect(snap.streamed.map(a => a.metadata.name)).toEqual(['newer', 'in-window'])
+    expect(snap.overflowed).toBe(false)
+    // Held ids survive while they're still somewhere in the list.
+    expect([...snap.held].sort()).toEqual(['uid-in-window', 'uid-newer', 'uid-on-page'])
+
+    store.add(Array.from({ length: MAX_STREAMED }, (_, i) => at(`z${i}`, 50)), ctx())
+    store.clearOverflow()
+    expect(store.getSnapshot().overflowed).toBe(false)
   })
 
   it('records deletions, resets per query, and clears fresh ids', () => {

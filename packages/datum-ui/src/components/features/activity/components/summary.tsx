@@ -10,8 +10,9 @@ import { isActivityForbidden } from '../client/errors'
 import { useActivityClock } from '../hooks/use-activity-clock'
 import { ACTIVITY_SKELETON_DELAY_MS, useElapsed } from '../hooks/use-elapsed'
 import { compactTimeAgo } from '../utils/compact-time'
+import { CURRENT_USER_LABELS, isCurrentUserActor, summaryPlainText } from '../utils/current-user'
 import { isSafeHref } from '../utils/href'
-import { actorLabel, summaryDisplayText } from '../utils/summary'
+import { actorLabel } from '../utils/summary'
 import { detectVerb, VERB_LABELS } from '../utils/verb'
 import { ActivityActor } from './actor'
 import { useActivity, useActivityStable } from './context'
@@ -48,13 +49,14 @@ function SummarySkeleton({ actor, className }: { actor: boolean, className: stri
  *
  *   (mark) Updated by Alice Nguyen · 3m ago
  *
- * The tooltip carries the full sentence and the exact time. Give it an
- * `href` (or `onClick`) to lead to the filtered feed; otherwise, with
- * `Activity.Detail` mounted, it opens the detail.
+ * The viewer's own change reads "Updated by you". The tooltip carries the
+ * full sentence, with their name, and the exact time. Give it an `href` (or
+ * `onClick`) to lead to the filtered feed; otherwise, with `Activity.Detail`
+ * mounted, it opens the detail.
  */
 export function ActivitySummary({ actor = true, href, onClick, emptyState, className }: ActivitySummaryProps) {
   const { feed, mounted, selectActivity } = useActivity()
-  const { linkComponent } = useActivityStable()
+  const { linkComponent, currentUser, showSystemDetails } = useActivityStable()
   const now = useActivityClock()
   const latest = feed.activities[0]
   const base = cn('text-muted-foreground inline-flex min-w-0 max-w-full items-center gap-1.5 text-sm', className)
@@ -88,7 +90,9 @@ export function ActivitySummary({ actor = true, href, onClick, emptyState, class
       <span className="min-w-0 truncate">
         {verbLabel}
         {' by '}
-        <span className="text-foreground font-medium">{actorLabel(latest)}</span>
+        <span className="text-foreground font-medium">
+          {isCurrentUserActor(latest, currentUser) ? CURRENT_USER_LABELS.object : actorLabel(latest, { systemDetails: showSystemDetails })}
+        </span>
         {ago && (
           <span className="tabular-nums">
             {' · '}
@@ -130,7 +134,7 @@ export function ActivitySummary({ actor = true, href, onClick, emptyState, class
     <Tooltip
       message={(
         <span className="flex max-w-80 flex-col gap-1">
-          <span>{summaryDisplayText(latest)}</span>
+          <span>{summaryPlainText(latest, { systemDetails: showSystemDetails })}</span>
           {exact && <span className="tabular-nums">{exact}</span>}
         </span>
       )}

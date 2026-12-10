@@ -12,7 +12,9 @@
  * a thread never crosses a day header.
  */
 import type { Activity } from '../types'
+import type { ActorDisplayOptions } from './actor-kind'
 import type { CollapsedActivityRow } from './collapse'
+import { actorGroupKey } from './actor-kind'
 
 export interface ActivityThread {
   /**
@@ -35,20 +37,21 @@ function interfaceKey(activity: Activity): string {
   return !type || type === 'unknown' ? '' : type
 }
 
-/** Who a row is by, through what, and for whom. */
-export function threadKey(activity: Activity): string {
-  const actor = activity.spec?.actor
-  const who = `${actor?.type ?? ''}:${actor?.uid || actor?.name || ''}`
+/**
+ * Who a row is by, through what, and for whom. Automation is one actor
+ * unless `systemDetails` (see `actorGroupKey`).
+ */
+export function threadKey(activity: Activity, options: ActorDisplayOptions = {}): string {
   const tenant = activity.spec?.tenant
-  return JSON.stringify([who, interfaceKey(activity), tenant?.type ?? '', tenant?.name ?? ''])
+  return JSON.stringify([actorGroupKey(activity, options), interfaceKey(activity), tenant?.type ?? '', tenant?.name ?? ''])
 }
 
 /** Group consecutive rows that share an actor, an interface and a tenant. */
-export function threadRows(rows: readonly CollapsedActivityRow[]): ActivityThread[] {
+export function threadRows(rows: readonly CollapsedActivityRow[], options: ActorDisplayOptions = {}): ActivityThread[] {
   const threads: ActivityThread[] = []
   let lastKey: string | undefined
   for (const row of rows) {
-    const key = threadKey(row.head)
+    const key = threadKey(row.head, options)
     const current = threads.at(-1)
     if (current && key === lastKey) {
       current.rows.push(row)

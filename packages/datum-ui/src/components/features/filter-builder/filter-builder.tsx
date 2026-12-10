@@ -94,6 +94,7 @@ export function FilterBuilder<TData = unknown>({
   labels: labelOverrides,
   disabled = false,
   theme = 'borderless',
+  size = 'xs',
   align = 'end',
   open: openProp,
   defaultOpen = false,
@@ -188,7 +189,7 @@ export function FilterBuilder<TData = unknown>({
           <Button
             type="secondary"
             theme={theme}
-            size="xs"
+            size={size}
             disabled={disabled || !firstField}
             className={cn(outlined && 'gap-1.5 font-normal', activeCount > 0 && 'rounded-r-none')}
             icon={<Icon icon={ListFilter} size={14} aria-hidden />}
@@ -269,7 +270,7 @@ export function FilterBuilder<TData = unknown>({
           size="icon"
           disabled={disabled}
           aria-label={labels.clearFilters}
-          className={cn('size-7 rounded-l-none', outlined ? 'border-l-0' : 'border-background border-l')}
+          className={cn(size === 'small' ? 'size-9' : 'size-7', 'rounded-l-none', outlined ? 'border-l-0' : 'border-background border-l')}
           icon={<Icon icon={X} size={14} aria-hidden />}
           onClick={clear}
           data-slot="filter-builder-clear"

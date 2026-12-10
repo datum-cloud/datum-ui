@@ -11,6 +11,7 @@ import type {
   ResourceRef,
 } from '../types'
 import type { ActivityCollapseMode } from '../utils/collapse'
+import type { ActivityCurrentUser } from '../utils/current-user'
 
 /** What a link points at: a resource, from a summary link or a detail field. */
 export interface ActivityLinkTarget {
@@ -126,6 +127,23 @@ export interface ActivityRootProps {
    * `href` and `to`. Default `<a>`.
    */
   linkComponent?: ElementType
+  /**
+   * Who is looking at the feed. Their own changes read "You" in rows and
+   * thread headers, and their name is followed by "(you)" in the detail.
+   * Matched on `uid` (an activity's `spec.actor.uid`), or on `email` /
+   * `username` against the actor's username and email, ignoring case (never
+   * on a display name). Filters keep real names.
+   */
+  currentUser?: ActivityCurrentUser
+  /**
+   * Show the platform's own automation as it is named internally: the
+   * controller (`network-services-operator`), its full name in tooltips and
+   * the detail, each controller as an actor filter option. For staff tools.
+   * Default false: automation is "Datum", an "Automatic change", with one
+   * name for all of it; the "Show system activity" switch (`changeSource`)
+   * shows or hides it as a whole.
+   */
+  showSystemDetails?: boolean
 
   /**
    * A feed you computed with `useActivityFeed`, used instead of Root's own.
@@ -176,8 +194,12 @@ export interface ActivityContextValue {
   collapse: ActivityCollapseMode | undefined
   resolveLink: ActivityLinkResolver | undefined
   linkComponent: ElementType | undefined
+  /** Root's `currentUser`, when it names anyone. */
+  currentUser: ActivityCurrentUser | undefined
   /** Display names for actor names seen so far, for filter options and chips. */
   actorNames: Readonly<Record<string, string>>
+  /** Actor names seen so far that loaded activities mark as automation; they read "Datum" unless `showSystemDetails`. */
+  systemActorNames: ReadonlySet<string>
   /** Which optional parts are mounted, so rows only offer what can be shown. */
   mounted: { detail: boolean, filters: boolean }
 }

@@ -4,6 +4,19 @@
  * Ease-out, transform and opacity only, and no movement under
  * prefers-reduced-motion (fades are kept, as `styles/motion.css` does).
  */
+import type { Transition } from 'motion/react'
+import { DURATION, EASE } from '../../../../utils/motion'
+
+/**
+ * The inline detail growing open and shrinking closed: 200ms ease-out on
+ * height and opacity. Under reduced motion the height snaps and only a quick
+ * fade remains.
+ */
+export function inlineDetailTransition(reduceMotion: boolean): Transition {
+  return reduceMotion
+    ? { height: { duration: 0 }, opacity: { duration: DURATION.fast, ease: EASE.out } }
+    : { duration: DURATION.drawerOut, ease: EASE.out }
+}
 
 /** Mirrors `--ease-out`. */
 export const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)'

@@ -25,24 +25,25 @@ export function useControllableState<T>(
   const isControlled = controlled !== undefined
   const value: T = isControlled ? controlled : internal
 
-  // The last rendered value, and the last value asked for (with the rendered
-  // value it was based on). Once the parent renders something else, the
-  // rendered value wins again.
+  // The last rendered value, and the last value asked for since it rendered.
+  // Any change in the rendered value drops the request, even a change back
+  // to the value it was based on (A → B → A, or a parent that ignored the
+  // request and rendered something else): the parent has spoken since.
   const renderedRef = useRef(value)
-  const requestedRef = useRef<{ from: T, value: T } | null>(null)
+  const requestedRef = useRef<{ value: T } | null>(null)
   const onChangeRef = useRef(onChange)
   useLayoutEffect(() => {
+    if (!Object.is(renderedRef.current, value))
+      requestedRef.current = null
     renderedRef.current = value
     onChangeRef.current = onChange
   })
 
   const setValue = useCallback(
     (next: Updater<T>) => {
-      const rendered = renderedRef.current
-      const pending = requestedRef.current
-      const base = pending && Object.is(pending.from, rendered) ? pending.value : rendered
+      const base = requestedRef.current ? requestedRef.current.value : renderedRef.current
       const resolved = typeof next === 'function' ? (next as (prev: T) => T)(base) : next
-      requestedRef.current = { from: rendered, value: resolved }
+      requestedRef.current = { value: resolved }
       if (!isControlled)
         setInternal(resolved)
       onChangeRef.current?.(resolved)

@@ -71,6 +71,8 @@ export const ACTIVITY_URL_KEYS = {
 
 const CHANGE_SOURCES: readonly string[] = ['all', 'human', 'system']
 const MAX_VALUE_LENGTH = 512
+/** Values kept per list from a URL; the rest are ignored (a crafted link can't build a huge query). */
+export const MAX_URL_LIST_VALUES = 50
 
 function keysFor(prefix = '') {
   const k = ACTIVITY_URL_KEYS
@@ -104,7 +106,7 @@ function toParams(input: URLSearchParams | string): URLSearchParams {
   return typeof input === 'string' ? new URLSearchParams(input) : input
 }
 
-/** De-duplicated, non-empty, bounded values; verbs and interfaces whitelisted. */
+/** De-duplicated, non-empty values, each at most MAX_VALUE_LENGTH and at most MAX_URL_LIST_VALUES of them; verbs and interfaces whitelisted. */
 function readList(params: URLSearchParams, key: string, field: ActivityFacetField): string[] | undefined {
   if (!params.has(key))
     return undefined
@@ -118,6 +120,8 @@ function readList(params: URLSearchParams, key: string, field: ActivityFacetFiel
       continue
     if (!out.includes(raw))
       out.push(raw)
+    if (out.length >= MAX_URL_LIST_VALUES)
+      break
   }
   return out
 }
