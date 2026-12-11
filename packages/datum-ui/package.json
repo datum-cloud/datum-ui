@@ -227,6 +227,21 @@
       "types": "./dist/components/features/logs/fixtures/index.d.ts",
       "default": "./dist/logs/fixtures/index.mjs"
     },
+    "./activity": {
+      "source": "./src/components/features/activity/index.ts",
+      "types": "./dist/components/features/activity/index.d.ts",
+      "default": "./dist/activity/index.mjs"
+    },
+    "./activity/fixtures": {
+      "source": "./src/components/features/activity/fixtures/index.ts",
+      "types": "./dist/components/features/activity/fixtures/index.d.ts",
+      "default": "./dist/activity/fixtures/index.mjs"
+    },
+    "./filter-builder": {
+      "source": "./src/components/features/filter-builder/index.ts",
+      "types": "./dist/components/features/filter-builder/index.d.ts",
+      "default": "./dist/filter-builder/index.mjs"
+    },
     "./tabs": {
       "source": "./src/components/base/tabs/index.ts",
       "types": "./dist/components/base/tabs/index.d.ts",

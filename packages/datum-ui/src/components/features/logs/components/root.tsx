@@ -3,7 +3,7 @@
 import type { LogFacet, LogsRootProps } from '../types'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { cn } from '../../../../utils/cn'
-import { useControllableState } from '../hooks/use-controllable-state'
+import { useControllableState } from '../../../base/hooks'
 import { LogsContext } from '../hooks/use-logs'
 import { DEFAULT_LOG_COLUMNS } from '../utils/constants'
 import { facetsFromEntries } from '../utils/facets'
@@ -57,31 +57,11 @@ export function LogsRoot({
   className,
   children,
 }: LogsRootProps) {
-  const [currentTimeRange, setTimeRange] = useControllableState({
-    value: timeRange,
-    defaultValue: defaultTimeRange ?? lastThirtyMinutes(),
-    onChange: onTimeRangeChange,
-  })
-  const [currentFilters, setFilters] = useControllableState({
-    value: filters,
-    defaultValue: defaultFilters ?? {},
-    onChange: onFiltersChange,
-  })
-  const [currentSearch, setSearch] = useControllableState({
-    value: search,
-    defaultValue: defaultSearch,
-    onChange: onSearchChange,
-  })
-  const [currentLive, setLive] = useControllableState({
-    value: live,
-    defaultValue: defaultLive,
-    onChange: onLiveChange,
-  })
-  const [currentSelectedId, setSelectedId] = useControllableState({
-    value: selectedId,
-    defaultValue: defaultSelectedId,
-    onChange: onSelectedIdChange,
-  })
+  const [currentTimeRange, setTimeRange] = useControllableState(timeRange, defaultTimeRange ?? lastThirtyMinutes(), onTimeRangeChange)
+  const [currentFilters, setFilters] = useControllableState(filters, defaultFilters ?? {}, onFiltersChange)
+  const [currentSearch, setSearch] = useControllableState(search, defaultSearch, onSearchChange)
+  const [currentLive, setLive] = useControllableState(live, defaultLive, onLiveChange)
+  const [currentSelectedId, setSelectedId] = useControllableState(selectedId, defaultSelectedId, onSelectedIdChange)
 
   const latestFacets = useMemo(
     () => facets ?? facetsFromEntries(entries),

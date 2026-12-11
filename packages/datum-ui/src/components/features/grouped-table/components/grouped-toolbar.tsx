@@ -31,7 +31,7 @@ export function GroupedToolbar({
           value={value}
           onChange={e => setValue(e.target.value)}
           containerClassName="h-9"
-          className="h-full text-xs placeholder:text-xs md:text-xs"
+          className="h-full text-xs md:text-xs"
           aria-label={placeholder}
           data-slot="gt-search"
           leading={(

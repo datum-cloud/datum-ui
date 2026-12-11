@@ -49,3 +49,8 @@ export * from './transfer'
 //               root `@datum-cloud/datum-ui` import does not pull Loki types or
 //               explorer chrome. Import via `@datum-cloud/datum-ui/logs`.
 //   ./assistant — same idea; import via `@datum-cloud/datum-ui/assistant`.
+//   ./activity — Activity feed components, API client, hooks and helpers. Kept off this
+//               barrel for the same reason; import via `@datum-cloud/datum-ui/activity`.
+//   ./filter-builder — the rule-based Filter button and its rule helpers. Subpath-only
+//               so its generic names (`FilterField`, `FilterRule`, `applyRules`) stay out
+//               of the root barrel; import via `@datum-cloud/datum-ui/filter-builder`.
