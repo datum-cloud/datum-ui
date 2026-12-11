@@ -428,7 +428,7 @@ npm install sonner
 # Progress bar (NProgress)
 npm install nprogress
 
-# Data grid (Grid - virtualized tables)
+# Virtualized lists (Grid, and the table in the Logs explorer)
 npm install @tanstack/react-virtual
 
 # Data Table (DataTable component)

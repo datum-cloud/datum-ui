@@ -1,8 +1,13 @@
 export { resolveLogColumns } from './components/columns'
+export type { LogsDetailSectionProps } from './components/detail'
+export type { LogsExplorerLayout, LogsExplorerProps } from './components/explorer'
+export type { LogsLinkProps } from './components/link'
 export { useLogs } from './hooks/use-logs'
 export { useLogsUrlState } from './hooks/use-logs-url-state'
 export type { LogsUrlStateProps, SetLogsSearchParams, UseLogsUrlStateOptions } from './hooks/use-logs-url-state'
 export { Logs } from './logs'
+// Events and audit logs from the Activity API, as data sources for the explorer.
+export * from './sources'
 export type {
   BuildLogQLOptions,
   LogColumn,
@@ -17,6 +22,8 @@ export type {
   LogFilters,
   LogHistogramBucket,
   LogsContextValue,
+  LogsLabels,
+  LogsLiveStatus,
   LogsRootProps,
   LogTimeRange,
   LokiQueryRangeResponse,

@@ -1,11 +1,11 @@
 'use client'
 
-import type { LogFacet, LogsRootProps } from '../types'
+import type { LogFacet, LogHistogramBucket, LogsLabels, LogsRootProps } from '../types'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { cn } from '../../../../utils/cn'
 import { useControllableState } from '../../../base/hooks'
 import { LogsContext } from '../hooks/use-logs'
-import { DEFAULT_LOG_COLUMNS } from '../utils/constants'
+import { DEFAULT_LOG_COLUMNS, DEFAULT_LOGS_LABELS } from '../utils/constants'
 import { facetsFromEntries } from '../utils/facets'
 import { histogramFromEntries } from '../utils/histogram'
 import { filtersAreActive, lastThirtyMinutes } from '../utils/time-range'
@@ -54,6 +54,17 @@ export function LogsRoot({
   onSelectedIdChange,
   onRefresh,
   onExport,
+  hasMore = false,
+  isFetchingMore = false,
+  loadMoreError,
+  onLoadMore,
+  renderDetail,
+  renderDetailTitle,
+  renderDetailBadge,
+  linkComponent,
+  liveAvailable = true,
+  liveStatus,
+  labels: labelOverrides,
   className,
   children,
 }: LogsRootProps) {
@@ -79,16 +90,25 @@ export function LogsRoot({
   const resolvedFacets = latestFacets.length === 0 && (isLoading || isFetching)
     ? lastFacets.facets
     : latestFacets
-  const resolvedHistogram = useMemo(
-    () => histogram ?? histogramFromEntries(entries, currentTimeRange),
-    [histogram, entries, currentTimeRange],
-  )
+  // Bucketing every entry is only worth it when something reads the
+  // histogram (the timeline), so it is computed on first read and cached.
+  const getHistogram = useMemo(() => {
+    let cached: readonly LogHistogramBucket[] | undefined
+    return () => (cached ??= histogram ?? histogramFromEntries(entries, currentTimeRange))
+  }, [histogram, entries, currentTimeRange])
   // Hosts routinely pass an inline `columns` array, so key the memo on the
   // items rather than the array identity.
   const stableColumns = useShallowArray(columns)
   const resolvedColumns = useMemo(
     () => resolveLogColumns(stableColumns),
     [stableColumns],
+  )
+
+  // Keyed on content, so an inline `labels` object doesn't re-render every row.
+  const labelsKey = labelOverrides ? JSON.stringify(labelOverrides) : ''
+  const labels = useMemo<LogsLabels>(
+    () => (labelsKey ? { ...DEFAULT_LOGS_LABELS, ...(JSON.parse(labelsKey) as Partial<LogsLabels>) } : DEFAULT_LOGS_LABELS),
+    [labelsKey],
   )
 
   const selectedIndex = useMemo(
@@ -135,7 +155,9 @@ export function LogsRoot({
   const value = useMemo(() => ({
     entries,
     facets: resolvedFacets,
-    histogram: resolvedHistogram,
+    get histogram() {
+      return getHistogram()
+    },
     timeRange: currentTimeRange,
     setTimeRange,
     filters: currentFilters,
@@ -159,10 +181,21 @@ export function LogsRoot({
     hasActiveFilters: filtersAreActive(currentFilters),
     onRefresh,
     onExport,
+    hasMore,
+    isFetchingMore,
+    loadMoreError,
+    onLoadMore,
+    renderDetail,
+    renderDetailTitle,
+    renderDetailBadge,
+    linkComponent,
+    liveAvailable,
+    liveStatus,
+    labels,
   }), [
     entries,
     resolvedFacets,
-    resolvedHistogram,
+    getHistogram,
     currentTimeRange,
     setTimeRange,
     currentFilters,
@@ -185,6 +218,17 @@ export function LogsRoot({
     resolvedColumns,
     onRefresh,
     onExport,
+    hasMore,
+    isFetchingMore,
+    loadMoreError,
+    onLoadMore,
+    renderDetail,
+    renderDetailTitle,
+    renderDetailBadge,
+    linkComponent,
+    liveAvailable,
+    liveStatus,
+    labels,
   ])
 
   return (

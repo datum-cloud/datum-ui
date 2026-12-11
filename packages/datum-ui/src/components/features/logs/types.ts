@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ElementType, ReactNode } from 'react'
 
 export interface LokiStream {
   stream: Record<string, string>
@@ -15,12 +15,17 @@ export interface LokiQueryRangeResponse {
   error?: string
 }
 
-export interface LogEntry {
+export interface LogEntry<TData = unknown> {
   id: string
   timestamp: Date
   timestampNs: string
   line: string
   labels: Record<string, string>
+  /**
+   * The source record the entry was made from (an event, an audit event),
+   * for custom columns and detail sections. Loki entries have none.
+   */
+  data?: TData
 }
 
 export interface LogFacetOption {
@@ -117,6 +122,26 @@ export interface BuildLogQLOptions {
   lineContains?: string
 }
 
+/**
+ * State of a streaming source behind the Live toggle. `connecting` and
+ * `reconnecting` read as such on the toggle; `error` reads "Not live".
+ */
+export type LogsLiveStatus = 'connecting' | 'live' | 'reconnecting' | 'error'
+
+/** Every string the explorer renders that a data source may want to rename. */
+export interface LogsLabels {
+  /** Search placeholder and accessible name. */
+  search: string
+  /** Title of the empty state. */
+  emptyTitle: string
+  /** Title of the error state. */
+  errorTitle: string
+  /** Line under the last row once `hasMore` is false (with `onLoadMore`). */
+  end: string
+  /** Accessible title of the detail panel on small screens. */
+  detailTitle: string
+}
+
 export type LogSeverity = 'DEBUG' | 'INFO' | 'WARN' | 'ERROR' | 'FATAL' | (string & {})
 
 export interface LogsRootProps {
@@ -162,6 +187,37 @@ export interface LogsRootProps {
   onSelectedIdChange?: (id: string | null) => void
   onRefresh?: () => void
   onExport?: (entries: readonly LogEntry[]) => void
+  /**
+   * More (older) entries exist. With `onLoadMore`, the table ends in a
+   * footer that loads them when scrolled into view or clicked.
+   */
+  hasMore?: boolean
+  /** A `onLoadMore` request is in flight. */
+  isFetchingMore?: boolean
+  /** The last `onLoadMore` failed. Shown in the footer with Retry; scrolling stops loading. */
+  loadMoreError?: ReactNode
+  /** Load the next page. Without it there is no footer, and `hasMore` is ignored. */
+  onLoadMore?: () => void
+  /** Extra detail sections for the open entry, rendered after Message. */
+  renderDetail?: (entry: LogEntry) => ReactNode
+  /** Replaces the detail panel's title (default: the request line, or the service). */
+  renderDetailTitle?: (entry: LogEntry) => ReactNode
+  /** Replaces the badge beside the detail title (default: HTTP status or severity). */
+  renderDetailBadge?: (entry: LogEntry) => ReactNode
+  /**
+   * Renders `Logs.Link` hrefs, e.g. React Router's `Link`. It receives both
+   * `href` and `to`. Default `<a>`.
+   */
+  linkComponent?: ElementType
+  /**
+   * Whether the Live toggle can work for this source. Default true. False
+   * hides it (a source with no streaming, or one the server refused).
+   */
+  liveAvailable?: boolean
+  /** State of the stream while Live is on, for sources that report it. */
+  liveStatus?: LogsLiveStatus
+  /** Strings, merged over the English defaults. */
+  labels?: Partial<LogsLabels>
   className?: string
   children: ReactNode
 }
@@ -193,4 +249,15 @@ export interface LogsContextValue {
   hasActiveFilters: boolean
   onRefresh?: () => void
   onExport?: (entries: readonly LogEntry[]) => void
+  hasMore: boolean
+  isFetchingMore: boolean
+  loadMoreError: ReactNode
+  onLoadMore?: () => void
+  renderDetail?: (entry: LogEntry) => ReactNode
+  renderDetailTitle?: (entry: LogEntry) => ReactNode
+  renderDetailBadge?: (entry: LogEntry) => ReactNode
+  linkComponent?: ElementType
+  liveAvailable: boolean
+  liveStatus?: LogsLiveStatus
+  labels: LogsLabels
 }

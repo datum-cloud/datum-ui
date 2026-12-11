@@ -1,4 +1,4 @@
-import type { LogColumnId } from '../types'
+import type { LogColumnId, LogsLabels } from '../types'
 
 export const DEFAULT_LOG_COLUMNS: readonly LogColumnId[] = [
   'time',
@@ -21,3 +21,14 @@ export const FACET_LABELS: Record<string, string> = {
 export const SEVERITY_ORDER = ['ERROR', 'FATAL', 'WARN', 'WARNING', 'INFO', 'DEBUG', 'TRACE'] as const
 
 export const DEFAULT_LOGQL_MATCHER = '{service_name=~".+"}'
+
+export const DEFAULT_LOGS_LABELS: LogsLabels = {
+  search: 'Search logs...',
+  emptyTitle: 'No logs in this time range',
+  errorTitle: 'Couldn\'t load logs',
+  end: 'End of results',
+  detailTitle: 'Log details',
+}
+
+/** The filter sidebar's width in px, as wide as the list rail in Datum's portals. */
+export const LOGS_FILTERS_WIDTH = 240

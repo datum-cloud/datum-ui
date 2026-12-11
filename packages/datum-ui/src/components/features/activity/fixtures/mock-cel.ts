@@ -1,12 +1,13 @@
 /**
  * FIXTURES ONLY. A tiny evaluator for the CEL subset `buildActivityCel`
  * generates (==, !=, in, &&, ||, !, parentheses, startsWith/endsWith/contains),
+ * plus numbers and <, <=, >, >= (for the audit-log fixtures' status codes),
  * so the fixture client can honour filters and tests can check client/server
  * filter parity. Not a CEL implementation.
  */
 import type { Activity } from '../types'
 
-interface Token { t: 'str' | 'id' | 'op', v: string }
+interface Token { t: 'str' | 'id' | 'op' | 'num', v: string }
 
 function tokenize(src: string): Token[] {
   const out: Token[] = []
@@ -27,6 +28,11 @@ function tokenize(src: string): Token[] {
       i++
       out.push({ t: 'str', v })
     }
+    else if (/\d/.test(c)) {
+      let v = ''
+      while (i < src.length && /\d/.test(src.charAt(i))) v += src.charAt(i++)
+      out.push({ t: 'num', v })
+    }
     else if (/[A-Z_]/i.test(c)) {
       let v = ''
       while (i < src.length && /\w/.test(src.charAt(i))) v += src.charAt(i++)
@@ -34,7 +40,7 @@ function tokenize(src: string): Token[] {
     }
     else {
       const two = src.slice(i, i + 2)
-      if (['==', '!=', '&&', '||'].includes(two)) {
+      if (['==', '!=', '&&', '||', '<=', '>='].includes(two)) {
         out.push({ t: 'op', v: two })
         i += 2
       }
@@ -75,6 +81,10 @@ export function evaluateActivityCel(expr: string, env: ActivityCelEnv): boolean 
     if (tok?.t === 'str') {
       pos++
       return tok.v
+    }
+    if (tok?.t === 'num') {
+      pos++
+      return Number(tok.v)
     }
     if (tok?.v === '[') {
       eat('[')
@@ -129,6 +139,14 @@ export function evaluateActivityCel(expr: string, env: ActivityCelEnv): boolean 
       eat()
       const right = operand()
       return op === '==' ? (left ?? '') === right : (left ?? '') !== right
+    }
+    if (op === '<' || op === '<=' || op === '>' || op === '>=') {
+      eat()
+      const l = Number(left)
+      const r = Number(operand())
+      if (Number.isNaN(l) || Number.isNaN(r))
+        return false
+      return op === '<' ? l < r : op === '<=' ? l <= r : op === '>' ? l > r : l >= r
     }
     if (op === 'in') {
       eat()
