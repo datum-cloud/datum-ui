@@ -46,7 +46,7 @@ export interface LogsUrlStateProps extends LogsUrlState {
 /** pushState/replaceState don't fire `popstate`, so writes announce themselves. */
 const LOCATION_CHANGE_EVENT = 'datum-ui:logs-url-change'
 
-function subscribeToLocation(onChange: () => void) {
+export function subscribeToLocation(onChange: () => void) {
   window.addEventListener('popstate', onChange)
   window.addEventListener(LOCATION_CHANGE_EVENT, onChange)
   return () => {
@@ -55,10 +55,10 @@ function subscribeToLocation(onChange: () => void) {
   }
 }
 
-const getLocationSearch = () => window.location.search
-const getServerSearch = () => ''
+export const getLocationSearch = () => window.location.search
+export const getServerSearch = () => ''
 
-const setWindowSearchParams: SetLogsSearchParams = (update, options) => {
+export const setWindowSearchParams: SetLogsSearchParams = (update, options) => {
   const next = update(new URLSearchParams(window.location.search)).toString()
   const url = `${window.location.pathname}${next ? `?${next}` : ''}${window.location.hash}`
   if (options?.replace === false)

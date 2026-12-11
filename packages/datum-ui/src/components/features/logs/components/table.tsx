@@ -1,9 +1,17 @@
 'use client'
 
-import type { KeyboardEvent, ReactNode } from 'react'
-import type { LogColumn } from '../types'
+import type { Rect, Virtualizer } from '@tanstack/react-virtual'
+import type { FocusEvent, KeyboardEvent, ReactNode } from 'react'
+import type { LogColumn, LogColumnCellContext, LogEntry } from '../types'
+import {
+  defaultRangeExtractor,
+  measureElement as measureRowElement,
+  observeElementRect,
+  useVirtualizer,
+} from '@tanstack/react-virtual'
 import { Inbox, RefreshCw, TriangleAlert } from 'lucide-react'
-import { useMemo, useRef } from 'react'
+import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useLatestRef } from '../../../../hooks/use-latest-ref'
 import { cn } from '../../../../utils/cn'
 import { Button } from '../../../base/button'
 import {
@@ -20,11 +28,58 @@ import {
   columnCellClass,
   columnHeadClass,
   columnHeader,
+  columnSize,
   columnSkeleton,
   columnWidthStyle,
 } from './columns'
+import { LogsLoadMore } from './load-more'
 
 const SKELETON_ROWS = 12
+
+/** A row before it is measured: one line of text-sm, `py-2` and the border. */
+const ROW_ESTIMATE = 37
+/** Rows kept rendered past each edge of the view. */
+const OVERSCAN = 10
+/** Scrolled less than this from the top counts as "at the top": new rows show instead of being held off-screen. */
+const TOP_THRESHOLD = 1
+
+const cellContexts = new WeakMap<LogEntry, LogColumnCellContext>()
+
+/**
+ * What a column's `cell` receives for an entry. The line is parsed once per
+ * entry object, not on every render or page, so keep entries immutable.
+ */
+function cellContext(entry: LogEntry): LogColumnCellContext {
+  let ctx = cellContexts.get(entry)
+  if (!ctx) {
+    const { parsed, path, message } = logLineDisplay(entry.line, entry.labels)
+    ctx = { entry, parsed, path, message }
+    cellContexts.set(entry, ctx)
+  }
+  return ctx
+}
+
+/**
+ * The scroller's size, or one viewport tall while it has none (not laid out
+ * yet, inside `display: none`, or a DOM without layout). The table then
+ * renders a screenful of rows, never every row.
+ */
+function observeScrollerRect(instance: Virtualizer<HTMLDivElement, HTMLTableRowElement>, cb: (rect: Rect) => void) {
+  return observeElementRect(instance, (rect) => {
+    const fallback = typeof window === 'undefined' ? 800 : window.innerHeight
+    cb(rect.height > 0 ? rect : { width: rect.width, height: fallback })
+  })
+}
+
+/** A row with no layout measures 0; keep its estimate so the window doesn't grow to every row. */
+function measureRow(
+  element: HTMLTableRowElement,
+  entry: ResizeObserverEntry | undefined,
+  instance: Virtualizer<HTMLDivElement, HTMLTableRowElement>,
+): number {
+  const size = measureRowElement(element, entry, instance)
+  return size > 0 ? size : ROW_ESTIMATE
+}
 
 /** Centred message shared by the empty and error states. */
 function LogsTableState({
@@ -73,14 +128,73 @@ function LogsTableState({
   )
 }
 
+/**
+ * Cell and header classes, as in DataTable's compact density (the staff
+ * portal's list tables): a 36px header in small caps on the table header
+ * surface, `px-4 py-2` text-sm cells, borders on the cells (the table is
+ * `border-separate`, so the sticky header keeps its line) and a divider
+ * between columns.
+ */
+const CELL_CLASS = 'border-border border-r border-b px-4 py-2 text-sm last:border-r-0'
+const HEAD_CELL_CLASS = cn(
+  'border-border bg-table-header-background h-9 border-r border-b px-4 last:border-r-0',
+  'text-table-header-foreground text-xs leading-4 font-normal tracking-normal uppercase',
+)
+
 function LogCell({ column, children }: { column: LogColumn, children: ReactNode }) {
   return (
     <TableCell
-      className={cn(columnCellClass(column), column.className)}
+      className={cn(CELL_CLASS, columnCellClass(column), column.className)}
       style={columnWidthStyle(column)}
     >
       {children}
     </TableCell>
+  )
+}
+
+interface LogRowProps {
+  entry: LogEntry
+  index: number
+  columns: readonly LogColumn[]
+  selected: boolean
+  onToggle: (id: string) => void
+  measureRef: (node: HTMLTableRowElement | null) => void
+}
+
+/**
+ * One entry. Memoised, so selecting a row, a new page or a live arrival
+ * re-renders only the rows whose props changed.
+ */
+const LogRow = memo(({ entry, index, columns, selected, onToggle, measureRef }: LogRowProps) => {
+  const ctx = cellContext(entry)
+  return (
+    <TableRow
+      ref={measureRef}
+      data-index={index}
+      aria-rowindex={index + 2}
+      data-state={selected ? 'selected' : undefined}
+      aria-selected={selected}
+      className={cn(
+        'hover:bg-muted/30 cursor-pointer border-0',
+        'data-[state=selected]:bg-muted data-[state=selected]:hover:bg-muted',
+      )}
+      onClick={() => onToggle(entry.id)}
+    >
+      {columns.map(column => (
+        <LogCell key={column.id} column={column}>
+          {column.cell(ctx)}
+        </LogCell>
+      ))}
+    </TableRow>
+  )
+})
+
+/** Stands in for the rows that aren't rendered, so the scroll height is the whole list's. */
+function SpacerRow({ height, colSpan }: { height: number, colSpan: number }) {
+  return (
+    <tr aria-hidden="true" data-slot="logs-table-spacer">
+      <td colSpan={colSpan} style={{ height, padding: 0, border: 0 }} />
+    </tr>
   )
 }
 
@@ -89,6 +203,7 @@ export function LogsTable({ className }: { className?: string }) {
     entries,
     columns,
     selectedId,
+    selectedIndex,
     setSelectedId,
     isLoading,
     isFetching,
@@ -100,15 +215,11 @@ export function LogsTable({ className }: { className?: string }) {
     resetFilters,
     search,
     setSearch,
+    labels,
   } = useLogs()
   const scrollerRef = useRef<HTMLDivElement>(null)
-  const rows = useMemo(
-    () => entries.map((entry) => {
-      const { parsed, path, message } = logLineDisplay(entry.line, entry.labels)
-      return { entry, ctx: { entry, parsed, path, message } }
-    }),
-    [entries],
-  )
+  const headRef = useRef<HTMLTableSectionElement>(null)
+  const bodyRef = useRef<HTMLTableSectionElement>(null)
 
   // One state at a time: an error wins over skeletons; skeletons only while
   // there is nothing to show; the empty row only for a settled, clean result.
@@ -124,6 +235,108 @@ export function LogsTable({ className }: { className?: string }) {
     </Button>
   )
 
+  // Where the rows start in the scroller (under the header and any banner),
+  // and how much of the view the sticky header covers.
+  const [offsets, setOffsets] = useState({ margin: 0, header: 0 })
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current
+    const head = headRef.current
+    const body = bodyRef.current
+    if (!scroller || !head || !body)
+      return
+    const measure = () => {
+      const margin = Math.max(0, Math.round(body.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop))
+      const header = Math.round(head.getBoundingClientRect().height)
+      setOffsets(prev => (prev.margin === margin && prev.header === header ? prev : { margin, header }))
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined')
+      return
+    const observer = new ResizeObserver(measure)
+    observer.observe(head)
+    return () => observer.disconnect()
+  }, [showErrorBanner])
+
+  // A row that holds focus (a link in a cell) stays rendered while it is
+  // scrolled out of view, so focus isn't dropped to the page.
+  const [focusedId, setFocusedId] = useState<string | null>(null)
+  const focusedIndex = focusedId === null ? -1 : entries.findIndex(entry => entry.id === focusedId)
+
+  const getItemKey = useCallback((index: number) => entries[index]?.id ?? index, [entries])
+  const rangeExtractor = useCallback(
+    (range: Parameters<typeof defaultRangeExtractor>[0]) => {
+      const indexes = defaultRangeExtractor(range)
+      if (focusedIndex < 0 || (focusedIndex >= indexes[0]! && focusedIndex <= indexes.at(-1)!))
+        return indexes
+      return [...indexes, focusedIndex].sort((a, b) => a - b)
+    },
+    [focusedIndex],
+  )
+
+  // Rows arriving at the top (Live) keep the rows on screen where they are,
+  // the way a log tail behaves, unless the reader is already at the top.
+  const virtualizerRef = useRef<Virtualizer<HTMLDivElement, HTMLTableRowElement> | null>(null)
+  const atTop = (virtualizerRef.current?.scrollOffset ?? 0) < TOP_THRESHOLD
+  const virtualizer = useVirtualizer<HTMLDivElement, HTMLTableRowElement>({
+    count: entries.length,
+    getScrollElement: () => scrollerRef.current,
+    estimateSize: () => ROW_ESTIMATE,
+    getItemKey,
+    rangeExtractor,
+    overscan: OVERSCAN,
+    scrollMargin: offsets.margin,
+    scrollPaddingStart: offsets.header,
+    anchorTo: atTop ? 'start' : 'end',
+    observeElementRect: observeScrollerRect,
+    measureElement: measureRow,
+  })
+  virtualizerRef.current = virtualizer
+
+  // Bring the selected row into view when the selection changes (keyboard,
+  // the detail panel's arrows, a link that opens a row), but not when rows
+  // move under an unchanged selection.
+  const scrolledToRef = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    if (selectedId === null) {
+      scrolledToRef.current = null
+      return
+    }
+    if (selectedIndex < 0 || scrolledToRef.current === selectedId)
+      return
+    scrolledToRef.current = selectedId
+    virtualizer.scrollToIndex(selectedIndex, { align: 'auto' })
+  }, [selectedId, selectedIndex, virtualizer])
+
+  const selectedIdRef = useLatestRef(selectedId)
+  const setSelectedIdRef = useLatestRef(setSelectedId)
+  const onToggle = useCallback((id: string) => {
+    setSelectedIdRef.current(selectedIdRef.current === id ? null : id)
+    scrollerRef.current?.focus({ preventScroll: true })
+  }, [selectedIdRef, setSelectedIdRef])
+
+  // Hug columns size to the rows on screen. Let them grow but not shrink as
+  // rows scroll by, so the columns don't jitter; start over with new columns.
+  const hugWidthsRef = useRef(new Map<string, number>())
+  useLayoutEffect(() => {
+    hugWidthsRef.current = new Map()
+    headRef.current?.querySelectorAll<HTMLElement>('th[data-hug]').forEach((th) => {
+      th.style.minWidth = ''
+    })
+  }, [columns])
+  useLayoutEffect(() => {
+    if (!hasRows)
+      return
+    headRef.current?.querySelectorAll<HTMLElement>('th[data-hug]').forEach((th) => {
+      const id = th.dataset.hug!
+      const width = Math.ceil(th.getBoundingClientRect().width)
+      const widest = hugWidthsRef.current.get(id) ?? 0
+      if (width > widest) {
+        hugWidthsRef.current.set(id, width)
+        th.style.minWidth = `${width}px`
+      }
+    })
+  })
+
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === 'ArrowDown' || event.key === 'j') {
       event.preventDefault()
@@ -138,11 +351,51 @@ export function LogsTable({ className }: { className?: string }) {
     }
   }
 
+  function onBodyFocus(event: FocusEvent<HTMLTableSectionElement>) {
+    const row = (event.target as Element).closest<HTMLElement>('tr[data-index]')
+    const entry = row ? entries[Number(row.dataset.index)] : undefined
+    setFocusedId(entry?.id ?? null)
+  }
+
+  function onBodyBlur(event: FocusEvent<HTMLTableSectionElement>) {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+      setFocusedId(null)
+  }
+
+  const colSpan = Math.max(columns.length, 1)
+  const body: ReactNode[] = []
+  if (hasRows) {
+    const margin = offsets.margin
+    let cursor = margin
+    for (const item of virtualizer.getVirtualItems()) {
+      const entry = entries[item.index]
+      if (!entry)
+        continue
+      if (item.start > cursor)
+        body.push(<SpacerRow key={`gap-${item.key}`} height={item.start - cursor} colSpan={colSpan} />)
+      body.push(
+        <LogRow
+          key={entry.id}
+          entry={entry}
+          index={item.index}
+          columns={columns}
+          selected={entry.id === selectedId}
+          onToggle={onToggle}
+          measureRef={virtualizer.measureElement}
+        />,
+      )
+      cursor = item.end
+    }
+    const end = virtualizer.getTotalSize() + margin
+    if (end > cursor)
+      body.push(<SpacerRow key="end" height={end - cursor} colSpan={colSpan} />)
+  }
+
   return (
     <div
       ref={scrollerRef}
       data-slot="logs-table"
-      className={cn('flex min-h-0 flex-1 flex-col overflow-auto outline-none', className)}
+      className={cn('flex min-h-0 flex-1 flex-col overflow-auto outline-none [overflow-anchor:none]', className)}
       tabIndex={0}
       aria-busy={isLoading || isFetching || undefined}
       onKeyDown={onKeyDown}
@@ -151,7 +404,7 @@ export function LogsTable({ className }: { className?: string }) {
         <div
           role="alert"
           data-slot="logs-error-banner"
-          className="border-destructive/30 bg-destructive/5 text-foreground sticky top-0 z-20 flex items-center gap-2 border-b px-3 py-1.5 text-xs"
+          className="border-destructive/30 bg-destructive/5 text-foreground sticky top-0 z-20 flex items-center gap-2 border-b px-4 py-1.5 text-xs"
         >
           <Icon icon={TriangleAlert} size={14} className="text-destructive shrink-0" />
           <span className="min-w-0 truncate">
@@ -164,13 +417,20 @@ export function LogsTable({ className }: { className?: string }) {
           <span className="ml-auto shrink-0">{retry}</span>
         </div>
       )}
-      <table className="w-full shrink-0 caption-bottom table-auto text-sm [&_th]:px-3 [&_th]:py-2 [&_td]:px-3 [&_td]:py-1.5">
-        <TableHeader className="bg-background sticky top-0 z-10">
-          <TableRow>
+      {/* Only the rows near the view are rendered; spacer rows stand in for
+          the rest. aria-rowcount and aria-rowindex give assistive tech the
+          full size and each row's place in it. */}
+      <table
+        aria-rowcount={hasRows ? entries.length + 1 : undefined}
+        className="w-full shrink-0 caption-bottom table-auto border-separate border-spacing-0 text-sm"
+      >
+        <TableHeader ref={headRef} className="sticky top-0 z-10 [&_tr]:border-0">
+          <TableRow aria-rowindex={hasRows ? 1 : undefined} className="border-0 hover:bg-transparent">
             {columns.map(column => (
               <TableHead
                 key={column.id}
-                className={cn(columnHeadClass(column), column.headerClassName)}
+                data-hug={columnSize(column) === 'hug' ? column.id : undefined}
+                className={cn(HEAD_CELL_CLASS, columnHeadClass(column), column.headerClassName)}
                 style={columnWidthStyle(column)}
               >
                 {columnHeader(column)}
@@ -181,12 +441,15 @@ export function LogsTable({ className }: { className?: string }) {
         {/* Earlier results stay while a request is in flight, dimmed so the
             change reads as pending rather than done. */}
         <TableBody
+          ref={bodyRef}
           data-fetching={isFetching && hasRows ? '' : undefined}
           className="transition-opacity duration-150 data-fetching:opacity-60"
+          onFocus={onBodyFocus}
+          onBlur={onBodyBlur}
         >
           {showSkeleton && (
             Array.from({ length: SKELETON_ROWS }, (_, index) => (
-              <TableRow key={`skeleton-${index}`} data-slot="logs-skeleton-row">
+              <TableRow key={`skeleton-${index}`} data-slot="logs-skeleton-row" className="border-0 hover:bg-transparent">
                 {columns.map(column => (
                   <LogCell key={column.id} column={column}>
                     {columnSkeleton(column, index)}
@@ -195,41 +458,17 @@ export function LogsTable({ className }: { className?: string }) {
               </TableRow>
             ))
           )}
-          {rows.map(({ entry, ctx }) => {
-            const selected = entry.id === selectedId
-
-            return (
-              <TableRow
-                key={entry.id}
-                data-state={selected ? 'selected' : undefined}
-                aria-selected={selected}
-                className={cn(
-                  'cursor-pointer hover:bg-foreground/5',
-                  'data-[state=selected]:bg-foreground/10',
-                  'data-[state=selected]:hover:bg-foreground/10',
-                )}
-                onClick={() => {
-                  setSelectedId(selected ? null : entry.id)
-                  scrollerRef.current?.focus()
-                }}
-              >
-                {columns.map(column => (
-                  <LogCell key={column.id} column={column}>
-                    {column.cell(ctx)}
-                  </LogCell>
-                ))}
-              </TableRow>
-            )
-          })}
+          {body}
         </TableBody>
       </table>
+      <LogsLoadMore scrollerRef={scrollerRef} />
       {showError && (
         <LogsTableState
           role="alert"
           slot="logs-error"
           tone="destructive"
           icon={<Icon icon={TriangleAlert} />}
-          title="Couldn't load logs"
+          title={labels.errorTitle}
           description={(
             <code className="bg-muted text-foreground inline-block max-w-full rounded-md border px-2 py-1 text-left font-mono text-3xs leading-4 break-all">
               {error}
@@ -242,7 +481,7 @@ export function LogsTable({ className }: { className?: string }) {
         <LogsTableState
           slot="logs-empty"
           icon={<Icon icon={Inbox} />}
-          title="No logs in this time range"
+          title={labels.emptyTitle}
           description={hasActiveFilters || search
             ? 'Try widening the range or clearing the filters.'
             : 'Try widening the range or check back in a moment.'}

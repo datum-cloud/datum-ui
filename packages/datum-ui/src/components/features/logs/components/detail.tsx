@@ -83,7 +83,7 @@ function LogsCopyButton({ text, label, small = false }: { text: string, label: s
 // Memoised so the resize drag (which re-renders the panel per frame) does not
 // reparse the line and rebuild the label list on every pointer move.
 const DetailBody = memo(({ showClose = true }: { showClose?: boolean }) => {
-  const { selectedEntry, selectPrevious, selectNext, setSelectedId } = useLogs()
+  const { selectedEntry, selectPrevious, selectNext, setSelectedId, renderDetail, renderDetailTitle, renderDetailBadge } = useLogs()
   if (!selectedEntry)
     return null
 
@@ -98,15 +98,24 @@ const DetailBody = memo(({ showClose = true }: { showClose?: boolean }) => {
   const service = selectedEntry.labels.service_name ?? logRequestHost(selectedEntry.labels)
   const userAgent = logUserAgent(selectedEntry.labels)
   const client = userAgent ? parseUserAgent(userAgent) : null
+  const customTitle = renderDetailTitle?.(selectedEntry)
 
   return (
     <>
       <header className="border-b px-4 py-3">
         <div className="flex items-center gap-2">
-          <h3 className="min-w-0 flex-1 truncate font-mono text-sm font-medium" title={title}>{title}</h3>
-          {parsed.kind === 'http'
-            ? <LogsHttpStatusChip status={parsed.status} />
-            : <LogsSeverityBadge severity={selectedEntry.labels.severity} />}
+          <h3
+            className="min-w-0 flex-1 truncate font-mono text-sm font-medium"
+            title={customTitle === undefined || typeof customTitle === 'string' ? (customTitle ?? title) : undefined}
+            data-slot="logs-detail-title"
+          >
+            {customTitle ?? title}
+          </h3>
+          {renderDetailBadge
+            ? renderDetailBadge(selectedEntry)
+            : parsed.kind === 'http'
+              ? <LogsHttpStatusChip status={parsed.status} />
+              : <LogsSeverityBadge severity={selectedEntry.labels.severity} />}
           <div className="-my-1 flex shrink-0 items-center gap-1">
             <Button
               type="secondary"
@@ -179,6 +188,8 @@ const DetailBody = memo(({ showClose = true }: { showClose?: boolean }) => {
             {displayLine}
           </pre>
         </section>
+
+        {renderDetail?.(selectedEntry)}
 
         {parsed.kind === 'http' && (
           <section>
@@ -329,8 +340,32 @@ function LogsDetailResizeHandle({
   )
 }
 
+export interface LogsDetailSectionProps {
+  title: ReactNode
+  /** Controls at the right of the heading (a copy button, a Show / Hide toggle). */
+  actions?: ReactNode
+  className?: string
+  children?: ReactNode
+}
+
+/**
+ * A titled section of the detail panel, styled like its built-in Message and
+ * Labels sections. For use in Root's `renderDetail`.
+ */
+export function LogsDetailSection({ title, actions, className, children }: LogsDetailSectionProps) {
+  return (
+    <section className={className} data-slot="logs-detail-section">
+      <div className="mb-2 flex min-h-6 items-center justify-between gap-2">
+        <h4 className="text-muted-foreground text-xs font-medium">{title}</h4>
+        {actions && <div className="-my-1 flex shrink-0 items-center gap-1">{actions}</div>}
+      </div>
+      {children}
+    </section>
+  )
+}
+
 export function LogsDetail({ className }: { className?: string }) {
-  const { selectedEntry, setSelectedId } = useLogs()
+  const { selectedEntry, setSelectedId, labels } = useLogs()
   const breakpoint = useBreakpoint()
   const reduceMotion = useReducedMotion()
   const isDesktop = breakpoint === 'desktop'
@@ -353,7 +388,7 @@ export function LogsDetail({ className }: { className?: string }) {
           className="sm:max-w-md w-full gap-0 p-0"
           data-slot="logs-detail"
         >
-          <Sheet.Title className="sr-only">Log details</Sheet.Title>
+          <Sheet.Title className="sr-only">{labels.detailTitle}</Sheet.Title>
           <Sheet.Description className="sr-only">Selected log entry</Sheet.Description>
           <div className="flex h-full flex-col">
             <DetailBody />
@@ -369,6 +404,7 @@ export function LogsDetail({ className }: { className?: string }) {
         <motion.aside
           ref={panelRef}
           data-slot="logs-detail"
+          aria-label={labels.detailTitle}
           initial={reduceMotion ? false : { x: '100%' }}
           animate={{ x: 0 }}
           exit={{ x: '100%' }}

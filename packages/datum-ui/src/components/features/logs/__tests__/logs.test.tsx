@@ -78,7 +78,7 @@ describe('logs filters', () => {
     await user.click(checkbox)
     expect(checkbox).toBeChecked()
 
-    await user.click(screen.getByRole('button', { name: 'Reset' }))
+    await user.click(screen.getByRole('button', { name: 'Clear all filters' }))
     expect(checkbox).not.toBeChecked()
   })
 
@@ -179,6 +179,131 @@ describe('logs explorer', () => {
     expect(screen.getByText('Time')).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'Severity' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'Path' })).toBeInTheDocument()
+  })
+
+  it('caps its height at the viewport by default, and fills its parent with layout="fill"', () => {
+    const { rerender } = render(
+      <Wrapper>
+        <Logs.Explorer />
+      </Wrapper>,
+    )
+    const explorer = document.querySelector<HTMLElement>('[data-slot="logs-explorer"]')!
+    expect(explorer).toHaveAttribute('data-layout', 'auto')
+    expect(explorer.className).toContain('max-h-[max(24rem,calc(100dvh-var(--logs-explorer-top,0px)))]')
+
+    rerender(
+      <Wrapper>
+        <Logs.Explorer layout="fill" />
+      </Wrapper>,
+    )
+    expect(explorer).toHaveAttribute('data-layout', 'fill')
+    expect(explorer.className).not.toContain('max-h-')
+    expect(explorer).toHaveClass('h-full', 'w-full', 'min-h-0')
+    expect(explorer.style.getPropertyValue('--logs-explorer-top')).toBe('')
+  })
+
+  it('hides and shows the filter sidebar, moving focus between the two buttons', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(
+      <Wrapper>
+        <Logs.Explorer onFiltersCollapsedChange={onChange} />
+      </Wrapper>,
+    )
+    const rail = document.querySelector<HTMLElement>('[data-slot="logs-filters-rail"]')!
+    const hide = screen.getByRole('button', { name: 'Hide filters' })
+    expect(hide).toHaveAttribute('aria-expanded', 'true')
+    expect(hide).toHaveAttribute('aria-controls', rail.id)
+    expect(rail.style.width).toBe('240px')
+    expect(rail).not.toHaveAttribute('inert')
+
+    await user.click(hide)
+    expect(onChange).toHaveBeenLastCalledWith(true)
+    expect(rail.style.width).toBe('0px')
+    expect(rail).toHaveAttribute('inert')
+    const show = screen.getByRole('button', { name: 'Show filters' })
+    expect(show).toHaveAttribute('aria-expanded', 'false')
+    expect(show).toHaveFocus()
+    expect(screen.queryByRole('button', { name: 'Hide filters' })).toBeNull()
+
+    await user.click(show)
+    expect(onChange).toHaveBeenLastCalledWith(false)
+    expect(rail.style.width).toBe('240px')
+    expect(screen.getByRole('button', { name: 'Hide filters' })).toHaveFocus()
+  })
+
+  it('lets the host control whether the filter sidebar is hidden', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    const { rerender } = render(
+      <Wrapper>
+        <Logs.Explorer filtersCollapsed onFiltersCollapsedChange={onChange} />
+      </Wrapper>,
+    )
+    const rail = document.querySelector<HTMLElement>('[data-slot="logs-filters-rail"]')!
+    expect(rail.style.width).toBe('0px')
+
+    await user.click(screen.getByRole('button', { name: 'Show filters' }))
+    expect(onChange).toHaveBeenCalledWith(false)
+    // Controlled: stays hidden until the host says otherwise.
+    expect(rail.style.width).toBe('0px')
+
+    rerender(
+      <Wrapper>
+        <Logs.Explorer filtersCollapsed={false} onFiltersCollapsedChange={onChange} />
+      </Wrapper>,
+    )
+    expect(rail.style.width).toBe('240px')
+  })
+
+  it('starts with the sidebar hidden when defaultFiltersCollapsed is set', () => {
+    render(
+      <Wrapper>
+        <Logs.Explorer defaultFiltersCollapsed />
+      </Wrapper>,
+    )
+    expect(screen.getByRole('button', { name: 'Show filters' })).toBeInTheDocument()
+    expect(document.querySelector('[data-slot="logs-filters-rail"]')).toHaveAttribute('inert')
+  })
+})
+
+describe('logs filter groups', () => {
+  it('counts and clears one group, and clears all from the header', async () => {
+    const user = userEvent.setup()
+    render(
+      <Logs.Root
+        entries={entries}
+        defaultFilters={{ severity: ['WARN'], service_name: ['envoy-gateway'] }}
+        facets={[
+          { name: 'severity', label: 'Severity', options: [{ value: 'INFO', count: 1 }, { value: 'WARN', count: 1 }] },
+          { name: 'service_name', label: 'Service', options: [{ value: 'envoy-gateway', count: 1 }] },
+        ]}
+      >
+        <Logs.Filters />
+      </Logs.Root>,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Clear Severity filter' }))
+    expect(screen.getByRole('checkbox', { name: 'WARN' })).not.toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'envoy-gateway' })).toBeChecked()
+    expect(screen.queryByRole('button', { name: 'Clear Severity filter' })).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'Clear all filters' }))
+    expect(screen.getByRole('checkbox', { name: 'envoy-gateway' })).not.toBeChecked()
+    expect(screen.queryByRole('button', { name: 'Clear all filters' })).toBeNull()
+  })
+
+  it('collapses a group from its label', async () => {
+    const user = userEvent.setup()
+    render(
+      <Wrapper>
+        <Logs.Filters />
+      </Wrapper>,
+    )
+    const trigger = screen.getByRole('button', { name: 'Severity' })
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    await user.click(trigger)
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
   })
 })
 

@@ -44,7 +44,7 @@ const BUILTIN_COLUMNS: Record<LogColumnId, LogColumn> = {
       return (
         <time
           dateTime={entry.timestamp.toISOString()}
-          className="font-mono text-xs whitespace-nowrap"
+          className="font-mono text-xs whitespace-nowrap tabular-nums"
         >
           <span className="text-muted-foreground">{date}</span>
           {' '}
@@ -59,7 +59,7 @@ const BUILTIN_COLUMNS: Record<LogColumnId, LogColumn> = {
     header: 'Severity',
     size: 'hug',
     cell: ({ entry }) => <LogsSeverityBadge severity={entry.labels.severity} />,
-    skeleton: () => lineSkeleton(5, 'h-4 rounded-md'),
+    skeleton: () => lineSkeleton(5, 'h-5 rounded-md'),
   },
   status: {
     id: 'status',
@@ -68,11 +68,11 @@ const BUILTIN_COLUMNS: Record<LogColumnId, LogColumn> = {
     cell: ({ parsed }) => <LogsStatusBadge parsed={parsed} />,
     skeleton: ({ row }) => (
       <span
-        className="inline-flex h-4 items-center gap-1.5 font-mono text-3xs leading-4"
+        className="inline-flex h-5 items-center gap-1.5 font-mono text-xs leading-4"
         data-slot="logs-skeleton-status"
       >
-        {lineSkeleton(3, 'h-[11px]')}
-        {lineSkeleton(pick(METHOD_CHS, row), 'h-[11px]')}
+        {lineSkeleton(3, 'h-3')}
+        {lineSkeleton(pick(METHOD_CHS, row), 'h-3')}
       </span>
     ),
   },
@@ -81,7 +81,7 @@ const BUILTIN_COLUMNS: Record<LogColumnId, LogColumn> = {
     header: 'Service',
     size: 'fixed',
     width: DEFAULT_FIXED_WIDTH,
-    className: 'text-muted-foreground truncate font-mono text-xs',
+    className: 'text-muted-foreground truncate',
     cell: ({ entry }) => entry.labels.service_name ?? '—',
     skeleton: ({ row }) => lineSkeleton(pick(HOST_CHS, row)),
   },
@@ -90,7 +90,7 @@ const BUILTIN_COLUMNS: Record<LogColumnId, LogColumn> = {
     header: 'Resource',
     size: 'fixed',
     width: DEFAULT_FIXED_WIDTH,
-    className: 'text-muted-foreground truncate font-mono text-xs',
+    className: 'text-muted-foreground truncate',
     cell: ({ entry }) => {
       const value = entry.labels.resource_name
       return value
@@ -104,7 +104,7 @@ const BUILTIN_COLUMNS: Record<LogColumnId, LogColumn> = {
     header: 'Host',
     size: 'fixed',
     width: DEFAULT_FIXED_WIDTH,
-    className: 'text-muted-foreground truncate font-mono text-xs',
+    className: 'text-muted-foreground truncate',
     cell: ({ entry }) => {
       const value = logRequestHost(entry.labels)
       return value
@@ -129,7 +129,7 @@ const BUILTIN_COLUMNS: Record<LogColumnId, LogColumn> = {
     id: 'message',
     header: 'Message',
     size: 'fill',
-    className: 'truncate font-mono text-xs',
+    className: 'truncate',
     cell: ({ message }) => message,
     skeleton: ({ row }) => lineSkeleton(pick(PATH_CHS, row)),
   },
@@ -174,6 +174,14 @@ export function columnWidth(column: LogColumn): number {
   return column.width ?? DEFAULT_FIXED_WIDTH
 }
 
+/**
+ * Fill columns share the width the others leave and truncate in it: `w-full`
+ * with `max-w-0` stops a long line from widening the table past its
+ * scroller, and the floor keeps them readable on a narrow screen (the table
+ * then scrolls sideways).
+ */
+const FILL_CLASS = 'w-full max-w-0 min-w-48'
+
 export function columnHeadClass(column: LogColumn): string {
   switch (columnSize(column)) {
     case 'hug':
@@ -181,7 +189,7 @@ export function columnHeadClass(column: LogColumn): string {
     case 'fixed':
       return 'whitespace-nowrap'
     case 'fill':
-      return 'min-w-0'
+      return cn(FILL_CLASS, 'truncate')
   }
 }
 
@@ -192,7 +200,7 @@ export function columnCellClass(column: LogColumn): string {
     case 'fixed':
       return 'truncate'
     case 'fill':
-      return 'min-w-0 truncate'
+      return cn(FILL_CLASS, 'truncate')
   }
 }
 

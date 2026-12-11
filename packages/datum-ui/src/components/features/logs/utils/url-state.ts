@@ -44,6 +44,13 @@ export const LOGS_URL_KEYS = {
 /** Same rule as `buildLogQL`: anything else can't be a Loki label. */
 const LABEL_NAME = /^[a-z_]\w*$/i
 
+/**
+ * Values kept per filter from a URL, and the longest value kept; the rest are
+ * ignored, so a crafted link can't build a huge query.
+ */
+export const MAX_URL_FILTER_VALUES = 50
+const MAX_URL_VALUE_LENGTH = 512
+
 function keysFor(prefix = '') {
   return {
     search: `${prefix}${LOGS_URL_KEYS.search}`,
@@ -96,10 +103,10 @@ function parseFilters(params: URLSearchParams, key: string): LogFilters {
       continue
     const name = entry.slice(0, split)
     const value = entry.slice(split + 1)
-    if (!LABEL_NAME.test(name) || value === '')
+    if (!LABEL_NAME.test(name) || value === '' || value.length > MAX_URL_VALUE_LENGTH)
       continue
     const values = filters[name] ?? (filters[name] = [])
-    if (!values.includes(value))
+    if (!values.includes(value) && values.length < MAX_URL_FILTER_VALUES)
       values.push(value)
   }
   return filters
@@ -123,7 +130,7 @@ export function parseLogsUrlState(
   return {
     timeRange: parseTimeRange(params, keys, fallback, now),
     filters: parseFilters(params, keys.filter),
-    search: params.get(keys.search) ?? '',
+    search: (params.get(keys.search) ?? '').slice(0, MAX_URL_VALUE_LENGTH),
     live: live === '1' || live === 'true',
     selectedId: params.get(keys.selected) || null,
   }
