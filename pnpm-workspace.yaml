@@ -130,7 +130,7 @@ overrides:
   # 3.4.4 through 3.4.16 carries the advisory (fixed in 3.4.17). The selector
   # must therefore span the whole 3.x line up to the patch, not stop at 3.4.12.
   # One entry covers both copies without crossing the major.
-  "dompurify@>=3.0.0 <3.4.17": "3.4.17"
+  "dompurify@>=3.0.0 <3.4.17": "3.5.0"
   # GHSA MODERATE x5 (prototype pollution, CSS injection, two DoS); mermaid
   # arrives via streamdown, dev tree only.
   "mermaid@>=11.0.0 <11.16.1": "11.17.2"
