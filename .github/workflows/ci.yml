@@ -58,6 +58,9 @@ jobs:
       - name: Tokens in sync with CSS
         run: pnpm check:tokens
 
+      - name: Patch art in sync with SVGs
+        run: pnpm check:patch
+
   typecheck:
     name: Typecheck
     runs-on: ubuntu-latest
@@ -112,6 +115,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - run: pnpm build
+
+      - name: Patch tree-shake check
+        run: pnpm --filter @datum-cloud/datum-ui check:patch-treeshake
 
       - uses: actions/upload-artifact@v7
         with:
