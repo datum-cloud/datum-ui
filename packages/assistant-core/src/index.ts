@@ -87,6 +87,20 @@ export {
   toolLabel,
 } from './parts'
 export type { MessageActivityInput } from './parts'
+export { keyframeArrays, restValues, shiftTrackPhase, trackIdFor } from './patch'
+export type {
+  PatchArt,
+  PatchEase,
+  PatchKeyframe,
+  PatchLoaderArt,
+  PatchMask,
+  PatchMotionProp,
+  PatchMotionTrack,
+  PatchNode,
+  PatchNodeProps,
+  PatchNodeType,
+} from './patch-types'
+export * from './patch.gen'
 export { applyAssistantEvent, applyEventToParts, turnOutcome } from './reducer'
 export type { ApplyEventOptions } from './reducer'
 export { parseAssistantEventStream, parseSSE, parseSSEBlock, parseSSEJson } from './sse'
