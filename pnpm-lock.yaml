@@ -315,6 +315,9 @@ importers:
       lucide-react:
         specifier: ^1.31.0
         version: 1.77.0(@types/react@19.3.0)(react@19.3.1)
+      motion:
+        specifier: ^13.5.1
+        version: 13.5.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react:
         specifier: ^19.2.8
         version: 19.3.1

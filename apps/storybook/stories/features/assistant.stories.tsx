@@ -8,8 +8,8 @@ import {
   PLAN_PART_TYPE,
   PromptCard,
 } from '@datum-cloud/datum-ui/assistant'
-import { useRef, useState } from 'react'
-import { userEvent, within } from 'storybook/test'
+import { useEffect, useRef, useState } from 'react'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 
 const STORY_CONFIG: Partial<AssistantConfig> = {
   greeting: name => `Hey there${name ? `, ${name}` : ''}`,
@@ -101,7 +101,15 @@ const RICH_CONVERSATION = [
  * `Conversation` on its own, as a host embeds it in a page: just the transcript
  * and a pinned composer, no workspace shell.
  */
-function ConversationHarness({ density }: { density?: ConversationDensity }) {
+function ConversationHarness({
+  density,
+  messages = RICH_CONVERSATION,
+  status = 'streaming',
+}: {
+  density?: ConversationDensity
+  messages?: ChatSummary['messages']
+  status?: string
+}) {
   const htmlByUserMsgIndexRef = useRef<string[]>([])
   const bottomRef = useRef<HTMLDivElement | null>(null)
   const userScrolledUpRef = useRef(false)
@@ -112,8 +120,8 @@ function ConversationHarness({ density }: { density?: ConversationDensity }) {
       <AssistantConfigProvider config={{ ...STORY_CONFIG, modelSelector: false }}>
         <ConversationView
           density={density}
-          messages={RICH_CONVERSATION}
-          status="streaming"
+          messages={messages}
+          status={status}
           htmlByUserMsgIndex={htmlByUserMsgIndexRef}
           containerRef={noop}
           bottomRef={bottomRef}
@@ -324,6 +332,209 @@ export const EmbeddedDefault: Story = {
 export const EmbeddedCompact: Story = {
   name: 'Embedded: compact density',
   render: () => <ConversationHarness density="compact" />,
+}
+
+const SWAP_USER = { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'How\'s our infrastructure looking?' }] }
+
+/** One assistant turn, stepped through its loading states. */
+const SWAP_STEPS: { label: string, status: string, messages: ChatSummary['messages'] }[] = [
+  { label: 'submitted', status: 'submitted', messages: [SWAP_USER] as ChatSummary['messages'] },
+  {
+    label: 'streaming, no text yet',
+    status: 'streaming',
+    messages: [SWAP_USER, { id: 'a1', role: 'assistant', parts: [] }] as ChatSummary['messages'],
+  },
+  {
+    label: 'streaming, tool running',
+    status: 'streaming',
+    messages: [
+      SWAP_USER,
+      {
+        id: 'a1',
+        role: 'assistant',
+        parts: [{ type: 'tool-listClusters', toolCallId: 'call-1', state: 'input-available', input: {} }],
+      },
+    ] as unknown as ChatSummary['messages'],
+  },
+  {
+    label: 'streaming, text arriving',
+    status: 'streaming',
+    messages: [
+      SWAP_USER,
+      { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: 'Checking your clusters now. Everything looks' }] },
+    ] as ChatSummary['messages'],
+  },
+  {
+    label: 'done',
+    status: 'ready',
+    messages: [
+      SWAP_USER,
+      {
+        id: 'a1',
+        role: 'assistant',
+        parts: [{ type: 'text', text: 'Checking your clusters now. Everything looks **green**, with no active alerts.' }],
+      },
+    ] as ChatSummary['messages'],
+  },
+]
+
+const SWAP_STEP_MS = 1500
+
+/** The compact avatar's `data-state` (loading, settling, idle), kept in step with the DOM. */
+function useAvatarState(root: HTMLElement | null): string {
+  const [state, setState] = useState('none')
+  useEffect(() => {
+    if (!root)
+      return
+    const read = () =>
+      setState(root.querySelector('[data-slot="assistant-avatar"]')?.getAttribute('data-state') ?? 'none')
+    read()
+    const observer = new MutationObserver(read)
+    observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state'] })
+    return () => observer.disconnect()
+  }, [root])
+  return state
+}
+
+/** Loops on a timer, or with `manual` steps only when "Next step" is pressed. */
+function ThinkingSwapHarness({ manual = false }: { manual?: boolean }) {
+  const [step, setStep] = useState(0)
+  const next = () => setStep(s => (s + 1) % SWAP_STEPS.length)
+  useEffect(() => {
+    if (manual)
+      return
+    const id = setTimeout(() => setStep(s => (s + 1) % SWAP_STEPS.length), SWAP_STEP_MS)
+    return () => clearTimeout(id)
+  }, [step, manual])
+  const current = SWAP_STEPS[step] ?? SWAP_STEPS[0]!
+  const [root, setRoot] = useState<HTMLDivElement | null>(null)
+  const avatarState = useAvatarState(root)
+  return (
+    <div ref={setRoot} className="flex flex-col gap-2">
+      <p className="text-muted-foreground flex items-center gap-2 text-xs">
+        <span data-testid="swap-step">
+          Step
+          {' '}
+          {step + 1}
+          {' / '}
+          {SWAP_STEPS.length}
+          :
+          {' '}
+          {current.label}
+        </span>
+        {/* At done, Patch reads "settling" for 200 ms, then "idle". */}
+        <span data-testid="avatar-state">
+          Patch:
+          {' '}
+          {avatarState}
+        </span>
+        {manual && (
+          <button type="button" className="underline" onClick={next}>
+            Next step
+          </button>
+        )}
+      </p>
+      <ConversationHarness density="compact" messages={current.messages} status={current.status} />
+    </div>
+  )
+}
+
+/**
+ * One compact assistant turn stepped through submitted, streaming with no
+ * text, a running tool, streaming with text and done (about 1.5 s each,
+ * looping). Patch animates for the whole streaming turn; at done it reads
+ * "settling" while it eases to rest, then "idle" on the static pose. The
+ * figure must never move.
+ */
+export const CompactThinkingSwap: Story = {
+  name: 'Embedded: compact thinking swap',
+  render: () => <ThinkingSwapHarness />,
+}
+
+/** The box of the one Patch figure beside the turn, in viewport pixels. */
+function patchFigure(canvasElement: HTMLElement): DOMRect {
+  const avatars = canvasElement.querySelectorAll('[data-slot="assistant-avatar"]')
+  expect(avatars).toHaveLength(1)
+  return avatars[0]!.querySelector('svg')!.getBoundingClientRect()
+}
+
+/** Vertical centre of the first line of the turn's text, from its first text node's line box. */
+function firstLineCentreY(canvasElement: HTMLElement): number {
+  const avatar = canvasElement.querySelector('[data-slot="assistant-avatar"]')!
+  const column = avatar.nextElementSibling!
+  const walker = document.createTreeWalker(column, NodeFilter.SHOW_TEXT, {
+    acceptNode: node => (node.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP),
+  })
+  const text = walker.nextNode()
+  expect(text).not.toBeNull()
+  const range = document.createRange()
+  range.selectNodeContents(text!)
+  const line = range.getClientRects()[0]!
+  return line.y + line.height / 2
+}
+
+const centreY = (box: DOMRect) => box.y + box.height / 2
+
+/**
+ * The compact thinking swap, stepped by hand. Its test walks submitted,
+ * streaming with no text, a running tool, streaming with text and done, and
+ * checks there is only ever one Patch, that the figure stays put (within
+ * half a pixel) through every hand-over, that only the wait before the first
+ * word is announced, and that Patch's centre sits on the first text line's
+ * centre (within a pixel) while text streams and once done.
+ */
+export const CompactThinkingSwapAlignment: Story = {
+  name: 'Embedded: compact thinking swap (alignment test)',
+  render: () => <ThinkingSwapHarness manual />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const nextStep = () => userEvent.click(canvas.getByRole('button', { name: 'Next step' }))
+    const atStep = (label: string) =>
+      waitFor(() => expect(canvas.getByTestId('swap-step')).toHaveTextContent(label))
+    const avatarIs = (state: string) =>
+      waitFor(() => expect(canvas.getByTestId('avatar-state')).toHaveTextContent(`Patch: ${state}`), { timeout: 3000 })
+    const boxes: Record<string, DOMRect> = {}
+
+    await atStep('submitted')
+    // The submitted loader scales in; measure once it has settled.
+    const submitted = canvasElement.querySelector<HTMLElement>('[data-slot="submitted-loader"]')!
+    await waitFor(() => expect(getComputedStyle(submitted).transform).toBe('none'), { timeout: 3000 })
+    boxes.submitted = patchFigure(canvasElement)
+
+    await nextStep()
+    await atStep('streaming, no text yet')
+    expect(canvas.getAllByRole('status')).toHaveLength(1)
+    boxes.waiting = patchFigure(canvasElement)
+
+    await nextStep()
+    await atStep('streaming, tool running')
+    await avatarIs('loading')
+    boxes.tool = patchFigure(canvasElement)
+
+    await nextStep()
+    await atStep('streaming, text arriving')
+    await avatarIs('loading')
+    expect(canvas.queryAllByRole('status')).toHaveLength(0)
+    boxes.streaming = patchFigure(canvasElement)
+    const streamingOffset = centreY(boxes.streaming) - firstLineCentreY(canvasElement)
+
+    await nextStep()
+    await atStep('done')
+    await avatarIs('idle')
+    boxes.done = patchFigure(canvasElement)
+    const doneOffset = centreY(boxes.done) - firstLineCentreY(canvasElement)
+
+    const measured = Object.fromEntries(Object.entries(boxes).map(([k, b]) => [k, { x: b.x, y: b.y, w: b.width, h: b.height }]))
+    // Recorded for review: the svg boxes and the centre offsets from the first line.
+    canvasElement.dataset.alignment = JSON.stringify({ boxes: measured, streamingOffset, doneOffset })
+
+    for (const [state, box] of Object.entries(boxes)) {
+      expect(Math.abs(box.x - boxes.submitted.x), `${state} x`).toBeLessThan(0.5)
+      expect(Math.abs(box.y - boxes.submitted.y), `${state} y`).toBeLessThan(0.5)
+    }
+    expect(Math.abs(streamingOffset)).toBeLessThan(1)
+    expect(Math.abs(doneOffset)).toBeLessThan(1)
+  },
 }
 
 /**
