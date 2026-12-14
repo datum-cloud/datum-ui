@@ -7,9 +7,9 @@ import { FlatList, Pressable, StyleSheet, View } from 'react-native'
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated'
 import { impactHaptic } from '../../haptics'
 import { useDatumTheme } from '../../theme/theme'
+import { PatchLoaderCurious } from '../patch'
 import { AssistantMessage } from './assistant-message'
 import { AssistantIcon } from './icons'
-import { LoadingDots } from './loading-dots'
 import { AssistantUserMessage } from './user-message'
 
 const styles = StyleSheet.create({
@@ -170,7 +170,7 @@ export function AssistantThread({
         ListEmptyComponent={ListEmptyComponent}
         ListFooterComponent={(
           <View>
-            {status === 'submitted' && <LoadingDots style={styles.submitted} testID="assistant-thread-loading" />}
+            {status === 'submitted' && <PatchLoaderCurious size={32} label="Thinking" style={styles.submitted} testID="assistant-thread-loading" />}
             {footer}
           </View>
         )}

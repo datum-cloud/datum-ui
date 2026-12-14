@@ -15,6 +15,7 @@ import { Fragment, memo, useEffect, useRef, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { impactHaptic } from '../../haptics'
 import { useDatumTheme } from '../../theme/theme'
+import { PatchLoaderCurious } from '../patch'
 import { useAssistantConfig } from './config'
 import { AssistantIcon } from './icons'
 import { LoadingDots } from './loading-dots'
@@ -79,7 +80,7 @@ function AssistantMessageImpl({ msg, isLastMessage, status, onCopy, onShare, tes
         return null
       })}
 
-      {initialLoading && <LoadingDots style={styles.loading} testID="assistant-loading" />}
+      {initialLoading && <PatchLoaderCurious size={32} label="Thinking" style={styles.loading} testID="assistant-loading" />}
 
       {toolIndicator && activeTool && (
         <View style={styles.working} accessibilityLiveRegion="polite" testID="assistant-working">

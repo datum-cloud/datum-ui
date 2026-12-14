@@ -1,14 +1,15 @@
 import type { UIMessage } from '@datum-cloud/datum-ui-assistant-core'
+import { patchHelpful, patchLoaderCurious } from '@datum-cloud/datum-ui-assistant-core'
 import { colors } from '@datum-cloud/datum-ui-tokens'
 import { act, fireEvent, screen } from '@testing-library/react-native'
 import { Image } from 'react-native'
 import { platformFonts } from '../../theme/fonts'
 import { AssistantMessage } from '../assistant/assistant-message'
-import { BRAIN_GLYPH } from '../assistant/brain-path'
 import { AssistantComposer } from '../assistant/composer'
 import { AssistantConfigProvider } from '../assistant/config'
 import { ConversationRow } from '../assistant/conversation-row'
 import { AssistantEmptyState } from '../assistant/empty-state'
+import { BrainGlyph } from '../assistant/icons'
 import { LoadingDots } from '../assistant/loading-dots'
 import { AssistantMarkdown } from '../assistant/markdown'
 import { AssistantSuggestions } from '../assistant/suggestions'
@@ -16,8 +17,6 @@ import { ThinkingBlock } from '../assistant/thinking-block'
 import { AssistantThread } from '../assistant/thread'
 import { AssistantUserMessage } from '../assistant/user-message'
 import { flat, renderIn, SCHEMES } from './helpers'
-
-const webBrain = require('../../../test/brain-source.cjs').readWebBrain as () => { viewBox: string, d: string }
 
 const user = (id: string, text: string): UIMessage => ({ id, role: 'user', parts: [{ type: 'text', text }] })
 const reply = (id: string, parts: UIMessage['parts']): UIMessage => ({ id, role: 'assistant', parts })
@@ -27,11 +26,35 @@ const runningTool = { type: 'dynamic-tool', toolName: 'alb__alb_list', toolCallI
 // callback one (returning void), so the promise mock is cast to getSize's type.
 const resolveImageSize = (() => Promise.resolve({ width: 1, height: 1 })) as unknown as typeof Image.getSize
 
+interface Json { props: Record<string, unknown>, children?: (Json | string)[] | null }
+function hostNodes(root: unknown): Json[] {
+  if (Array.isArray(root))
+    return root.flatMap(hostNodes)
+  if (root === null || typeof root !== 'object')
+    return []
+  const node = root as Json
+  return [node, ...(node.children ?? []).flatMap(hostNodes)]
+}
+
+const hasSvg = (root: Json) => hostNodes(root).some(n => n.props.vbWidth !== undefined)
+/** The full Curious loader art at 32px tall. */
+function isFullCuriousAt32(root: Json): boolean {
+  return hostNodes(root).some(n => n.props.vbWidth === patchLoaderCurious.width
+    && n.props.vbHeight === patchLoaderCurious.height
+    && n.props.height === 32
+    && n.props.width === Math.round(32 * patchLoaderCurious.width / patchLoaderCurious.height))
+}
+function subtree(testID: string): Json {
+  const node = hostNodes(screen.toJSON()).find(n => n.props.testID === testID)
+  if (!node)
+    throw new Error(`no node with testID ${testID}`)
+  return node
+}
+
 describe('brain glyph', () => {
-  it('matches the web BrainGlyph path exactly', () => {
-    const web = webBrain()
-    expect(BRAIN_GLYPH.viewBox).toBe(web.viewBox)
-    expect(BRAIN_GLYPH.d).toBe(web.d)
+  it('still renders (deprecated, not removed)', async () => {
+    await renderIn('light', <BrainGlyph testID="brain" />)
+    expect(screen.getByTestId('brain', { includeHiddenElements: true }).props).toMatchObject({ height: 64, width: 64, vbWidth: 61, vbHeight: 61 })
   })
 })
 
@@ -184,6 +207,35 @@ describe.each(SCHEMES)('assistant (%s)', (scheme) => {
     await renderIn(scheme, ui)
     expect(flat(screen.getByText('Hey there, Matt').props.style)).toMatchObject({ fontFamily: platformFonts.title, color: c.foreground })
     expect(screen.getByText('What resources do I have in this project?')).toBeOnTheScreen()
+  })
+
+  it('empty state shows Helpful Patch', async () => {
+    await renderIn(scheme, <AssistantEmptyState onSuggestion={jest.fn()} />)
+    const svg = hostNodes(screen.toJSON()).find(n => n.props.height === 64 && n.props.vbWidth === patchHelpful.width)
+    expect(svg?.props).toMatchObject({ width: Math.round(64 * patchHelpful.width / patchHelpful.height), vbHeight: patchHelpful.height })
+  })
+
+  it('thinking waits show the Patch loader', async () => {
+    await renderIn(scheme, <AssistantMessage msg={reply('b', [])} isLastMessage status="streaming" />)
+    expect(screen.getByTestId('assistant-loading')).toHaveProp('accessibilityRole', 'progressbar')
+    expect(screen.getByLabelText('Thinking')).toBe(screen.getByTestId('assistant-loading'))
+    expect(hasSvg(subtree('assistant-loading'))).toBe(true)
+    expect(isFullCuriousAt32(subtree('assistant-loading'))).toBe(true)
+    await renderIn(scheme, <AssistantThread messages={[user('u', 'hi')]} status="submitted" />)
+    expect(screen.getByTestId('assistant-thread-loading')).toHaveProp('accessibilityRole', 'progressbar')
+    expect(screen.getByLabelText('Thinking')).toBe(screen.getByTestId('assistant-thread-loading'))
+    expect(hasSvg(subtree('assistant-thread-loading'))).toBe(true)
+    expect(isFullCuriousAt32(subtree('assistant-thread-loading'))).toBe(true)
+  })
+
+  it('tool row keeps dots', async () => {
+    await renderIn(scheme, <AssistantMessage msg={reply('a', [runningTool])} isLastMessage status="streaming" />)
+    expect(screen.getByText('Working…')).toBeOnTheScreen()
+    const row = subtree('assistant-working')
+    const dots = hostNodes(row).find(n => n.props.accessibilityRole === 'progressbar')
+    // LoadingDots: a progressbar of three dot views, and no Patch art (an Svg).
+    expect(dots?.children).toHaveLength(3)
+    expect(hasSvg(row)).toBe(false)
   })
 
   it('thinking block shows its label and expands to the reasoning', async () => {

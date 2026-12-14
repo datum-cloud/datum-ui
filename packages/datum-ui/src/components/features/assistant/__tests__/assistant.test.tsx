@@ -2,8 +2,10 @@
 import type { UIMessage } from 'ai'
 import type { AssistantWorkspaceProps } from '../components/assistant-workspace'
 import type { HistoryPanelProps } from '../components/sidebar'
+import { patchCurious, patchLoaderCurious } from '@datum-cloud/datum-ui-assistant-core'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { getToolName } from 'ai'
+import { MotionConfig } from 'motion/react'
 import { renderToString } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { AssistantWorkspace } from '../components/assistant-workspace'
@@ -11,6 +13,7 @@ import { PromptCard } from '../components/composer'
 import { Conversation } from '../components/conversation'
 import { EmptyState } from '../components/empty-state'
 import { AssistantChoiceChips, AssistantMessage, AssistantPlanCard, UserMessage } from '../components/message'
+import { AVATAR_BODY_PX } from '../components/message/avatar-layout'
 import { HistoryPanel } from '../components/sidebar'
 import { AssistantConfigProvider, defaultRenderLink } from '../context'
 import { CHOICES_PART_TYPE, PLAN_PART_TYPE } from '../types'
@@ -211,6 +214,16 @@ describe('emptyState', () => {
     expect(screen.getByText('Hey Jacob')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /First prompt/ }))
     expect(onSuggestion).toHaveBeenCalledWith('First prompt')
+  })
+
+  it('shows Helpful Patch above the greeting', () => {
+    const { container } = render(
+      <EmptyState name="Jacob" isReady onSuggestion={vi.fn()}>
+        <div>composer</div>
+      </EmptyState>,
+    )
+    expect(container.querySelector('svg[viewBox="0 0 255 307"]')).not.toBeNull()
+    expect(container.querySelector('svg[viewBox="0 0 61 61"]')).toBeNull()
   })
 
   it('disables suggestions while the assistant is not ready', () => {
@@ -575,9 +588,287 @@ describe('conversation density', () => {
     expect(container.querySelector('[data-density="compact"]')).toHaveClass('text-sm')
   })
 
-  it('uses a filled brand avatar in compact', () => {
+  const boundsViewBox = ({ bounds: b }: { bounds: typeof patchCurious.bounds }) => `${b.x} ${b.y} ${b.width} ${b.height}`
+  /** The idle pose and the streaming loader each crop to their own bounds: the same body, offset. */
+  const poseViewBox = boundsViewBox(patchCurious)
+  const loaderViewBox = boundsViewBox(patchLoaderCurious)
+  const { bounds } = patchCurious
+  /** motion sets an inline style on each animated part; the static pose has none. */
+  const isAnimated = (slot: Element) => slot.querySelector('g[style]') !== null
+
+  it('uses a Patch avatar with no filled circle in compact', () => {
     const { container } = renderConversation({ density: 'compact' })
-    expect(avatars(container)[0]).toHaveClass('size-7', 'bg-btn-primary')
+    const avatar = avatars(container)[0] as HTMLElement
+    expect(avatar).toHaveClass('w-7')
+    expect(avatar).not.toHaveClass('bg-btn-primary')
+    expect(avatar.querySelector('svg')).toHaveAttribute('viewBox', poseViewBox)
+  })
+
+  const streamingMsg = (text?: string): UIMessage =>
+    ({
+      id: 'a2',
+      role: 'assistant',
+      parts: text ? [{ type: 'text', text }] : [],
+    }) as UIMessage
+
+  const renderTurn = (msg: UIMessage, density: 'default' | 'compact' = 'compact') => (
+    <AssistantMessage msg={msg} isLastMessage status="streaming" density={density} />
+  )
+
+  it('shows one Patch per empty streaming turn in compact', () => {
+    const { container } = render(renderTurn(streamingMsg()))
+    const slots = avatars(container)
+    expect(slots).toHaveLength(1)
+    expect(slots[0]).toHaveAttribute('data-state', 'loading')
+    expect(slots[0]?.querySelector('[role="status"]')).toHaveAccessibleName('Thinking')
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+  })
+
+  it('keeps one avatar slot from the first word to the end of the turn', () => {
+    const { container, rerender } = render(renderTurn(streamingMsg()))
+    const before = avatars(container)[0]
+    rerender(renderTurn(streamingMsg('Hello there')))
+    expect(avatars(container)[0]).toBe(before)
+    rerender(<AssistantMessage msg={streamingMsg('Hello there')} isLastMessage status="ready" density="compact" />)
+    expect(avatars(container)[0]).toBe(before)
+  })
+
+  it('avatar animates while streaming with text', () => {
+    const { container } = render(renderTurn(streamingMsg('Hello there')))
+    const slot = avatars(container)[0] as HTMLElement
+    expect(slot).toHaveAttribute('data-state', 'loading')
+    expect(isAnimated(slot)).toBe(true)
+    // Decorative once the answer is streaming: nothing announces mid-reply.
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(slot).toHaveAttribute('aria-hidden', 'true')
+    expect(slot.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+  })
+
+  it('avatar animates while a tool runs', () => {
+    const msg = {
+      id: 'a2',
+      role: 'assistant',
+      parts: [
+        { type: 'text', text: 'Checking.' },
+        { type: 'tool-lookup', toolCallId: 't1', state: 'input-available', input: {} },
+      ],
+    } as UIMessage
+    const { container } = render(renderTurn(msg))
+    const slot = avatars(container)[0] as HTMLElement
+    expect(slot).toHaveAttribute('data-state', 'loading')
+    expect(isAnimated(slot)).toBe(true)
+    // Patch already moves, so the tool row is a shimmering label with no dots.
+    expect(container.querySelectorAll('.animate-bounce')).toHaveLength(0)
+    const shimmer = container.querySelector('[data-slot="tool-label-shimmer"]')
+    expect(shimmer).not.toBeNull()
+    expect(shimmer?.textContent).not.toBe('')
+    // The body loader stays out of compact.
+    expect(container.querySelectorAll('svg')).toHaveLength(1)
+  })
+
+  it('announces Thinking once before the first word', () => {
+    const { container } = render(renderTurn(streamingMsg()))
+    const statuses = screen.getAllByRole('status')
+    expect(statuses).toHaveLength(1)
+    expect(statuses[0]).toHaveAccessibleName('Thinking')
+    expect(avatars(container)[0]!.contains(statuses[0]!)).toBe(true)
+  })
+
+  it('settles to the static pose when done', () => {
+    vi.useFakeTimers()
+    try {
+      const { container, rerender } = render(renderTurn(streamingMsg('Hello there')))
+      const done = <AssistantMessage msg={streamingMsg('Hello there')} isLastMessage status="ready" density="compact" />
+      rerender(done)
+      const slot = avatars(container)[0] as HTMLElement
+      expect(slot).toHaveAttribute('data-state', 'settling')
+      expect(isAnimated(slot)).toBe(true)
+      expect(screen.queryByRole('status')).toBeNull()
+      act(() => vi.advanceTimersByTime(199))
+      expect(slot).toHaveAttribute('data-state', 'settling')
+      act(() => vi.advanceTimersByTime(1))
+      expect(slot).toHaveAttribute('data-state', 'idle')
+      expect(isAnimated(slot)).toBe(false)
+      expect(slot.querySelectorAll('circle')).toHaveLength(0) // no thinking dots
+      expect(slot.querySelector('svg')).toHaveAttribute('viewBox', poseViewBox)
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('settles at once under reduced motion', () => {
+    const turn = (status: string) => (
+      <MotionConfig reducedMotion="always">
+        <AssistantMessage msg={streamingMsg('Hello there')} isLastMessage status={status} density="compact" />
+      </MotionConfig>
+    )
+    const { container, rerender } = render(turn('streaming'))
+    expect(isAnimated(avatars(container)[0]!)).toBe(false)
+    rerender(turn('ready'))
+    expect(avatars(container)[0]).toHaveAttribute('data-state', 'idle')
+  })
+
+  it('a turn that mounts finished never settles', () => {
+    const { container } = render(<AssistantMessage msg={streamingMsg('Hi')} isLastMessage status="ready" density="compact" />)
+    expect(avatars(container)[0]).toHaveAttribute('data-state', 'idle')
+  })
+
+  it('avatar crops to the figure bounds', () => {
+    const { container, rerender } = render(renderTurn(streamingMsg()))
+    const check = (viewBox: string) => {
+      const svg = avatars(container)[0]!.querySelector('svg') as SVGSVGElement
+      expect(svg).toHaveAttribute('viewBox', viewBox)
+      expect(svg.style.overflow).toBe('visible')
+      expect(svg.style.height).toBe(`${AVATAR_BODY_PX}px`)
+      expect(Number.parseFloat(svg.style.width)).toBeCloseTo(AVATAR_BODY_PX * bounds.width / bounds.height, 3)
+    }
+    check(loaderViewBox)
+    // A finished turn shows the static pose, cropped to its own bounds at the same size.
+    rerender(<AssistantMessage key="done" msg={streamingMsg('Hi')} isLastMessage status="ready" density="compact" />)
+    expect(avatars(container)[0]).toHaveAttribute('data-state', 'idle')
+    check(poseViewBox)
+    expect(AVATAR_BODY_PX).toBe(32)
+    // The full Curious pose and loader bodies are the same size, so the swap never resizes Patch.
+    expect(patchLoaderCurious.bounds.width).toBeCloseTo(bounds.width, 6)
+    expect(patchLoaderCurious.bounds.height).toBeCloseTo(bounds.height, 6)
+  })
+
+  it('avatar slot matches the first line height', () => {
+    const { container } = render(renderTurn(streamingMsg('Hello there')))
+    const slot = avatars(container)[0] as HTMLElement
+    // One line of the turn's text: same size and leading, 1lh tall.
+    expect(slot).toHaveClass('text-sm', 'leading-relaxed', 'h-[1lh]', 'items-center', 'overflow-visible')
+    // The text column starts at the slot's top, with no offset of its own.
+    const column = slot.nextElementSibling as HTMLElement
+    const markdownRoot = column.querySelector('.space-y-2') as HTMLElement
+    expect(markdownRoot).toHaveClass('text-sm', 'leading-relaxed')
+    expect(column.className).not.toMatch(/\bpt-/)
+    expect(slot.parentElement).toHaveClass('text-sm', 'items-start', 'gap-3')
+  })
+
+  it('shows the loader where the dots were in the default layout', () => {
+    const { container } = render(renderTurn(streamingMsg(), 'default'))
+    expect(avatars(container)).toHaveLength(0)
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+    expect(screen.getByRole('status')).toHaveAccessibleName('Thinking')
+    expect(screen.getByRole('status')).toHaveClass('h-8', 'w-auto')
+    // The full Curious loader, uncropped.
+    expect(screen.getByRole('status').querySelector('svg')).toHaveAttribute('viewBox', `0 0 ${patchLoaderCurious.width} ${patchLoaderCurious.height}`)
+  })
+
+  it('sits the submitted loader in the avatar column in compact', () => {
+    const { container } = renderConversation({ density: 'compact', status: 'submitted' })
+    const loader = screen.getByRole('status')
+    expect(loader).toHaveAccessibleName('Thinking')
+    const wrapper = container.querySelector('[data-slot="submitted-loader"]') as HTMLElement
+    expect(wrapper).not.toHaveClass('pl-10')
+    expect(wrapper.contains(loader)).toBe(true)
+    const slot = loader.closest('[data-slot="assistant-avatar"]')
+    expect(slot).toHaveAttribute('data-state', 'loading')
+    // The same slot as a turn's avatar, so the hand-over does not move Patch.
+    expect(slot).toHaveClass('w-7', 'text-sm', 'leading-relaxed', 'h-[1lh]', 'items-center', 'justify-center')
+    expect(loader.querySelector('svg')).toHaveAttribute('viewBox', loaderViewBox)
+  })
+
+  it('scales the compact submitted loader from the left edge', () => {
+    const { container } = renderConversation({ density: 'compact', status: 'submitted' })
+    const wrapper = container.querySelector('[data-slot="submitted-loader"]') as HTMLElement
+    expect(wrapper).toHaveClass('origin-left')
+  })
+
+  it('keeps the centre origin on the wide submitted loader', () => {
+    const { container } = renderConversation({ status: 'submitted' })
+    const wrapper = container.querySelector('[data-slot="submitted-loader"]') as HTMLElement
+    expect(wrapper).not.toHaveClass('origin-left')
+  })
+
+  it('keeps the shimmer label visible when the gradient fails', () => {
+    const msg = {
+      id: 'a5',
+      role: 'assistant',
+      parts: [{ type: 'tool-lookup', toolCallId: 't1', state: 'input-available', input: {} }],
+    } as UIMessage
+    const { container } = render(<AssistantMessage msg={msg} isLastMessage status="streaming" density="compact" />)
+    const overlay = container.querySelector('[data-slot="tool-label-shimmer"]') as HTMLElement
+    // Only the aria-hidden overlay carries the transparent fill and the gradient.
+    expect(overlay).toHaveAttribute('aria-hidden', 'true')
+    expect(overlay.style.webkitTextFillColor).toBe('transparent')
+    expect(overlay.style.backgroundImage).toContain('var(--foreground)')
+    expect(overlay.style.backgroundImage).not.toContain('--color-')
+    // The base label is plain, visible muted text with no transparent fill.
+    const base = overlay.previousElementSibling as HTMLElement
+    expect(base).toHaveClass('text-muted-foreground')
+    expect(base).not.toHaveClass('text-transparent')
+    expect(base.style.webkitTextFillColor).toBe('')
+    expect(base.textContent).toBe(overlay.textContent)
+    // The label is exposed once.
+    expect(container.querySelector('.text-xs')?.textContent).toBe(`${base.textContent}${overlay.textContent}`)
+    expect(base.closest('[aria-hidden="true"]')).toBeNull()
+  })
+
+  it('shows the compact tool label as plain text under reduced motion', () => {
+    const msg = {
+      id: 'a4',
+      role: 'assistant',
+      parts: [{ type: 'tool-lookup', toolCallId: 't1', state: 'input-available', input: {} }],
+    } as UIMessage
+    const { container } = render(
+      <MotionConfig reducedMotion="always">
+        <AssistantMessage msg={msg} isLastMessage status="streaming" density="compact" />
+      </MotionConfig>,
+    )
+    expect(container.querySelectorAll('.animate-bounce')).toHaveLength(0)
+    const row = container.querySelector('.text-xs') as HTMLElement
+    expect(row.textContent).not.toBe('')
+    expect(container.querySelector('[data-slot="tool-label-shimmer"]')).toBeNull()
+  })
+
+  it('hands the submitted loader to the new turn with one Patch in compact', () => {
+    const conversation = (msgs: UIMessage[], status: string) => (
+      <Conversation
+        messages={msgs}
+        status={status}
+        density="compact"
+        htmlByUserMsgIndex={{ current: ['<p>How is the network?</p>'] }}
+        containerRef={vi.fn()}
+        bottomRef={{ current: null }}
+        userScrolledUpRef={{ current: false }}
+        footer={<div data-testid="footer" />}
+      />
+    )
+    const asked = messages.slice(0, 1)
+    const { container, rerender } = render(conversation(asked, 'submitted'))
+    expect(container.querySelectorAll('[data-state="loading"]')).toHaveLength(1)
+    rerender(conversation([...asked, streamingMsg()], 'streaming'))
+    // No exit animation keeps the old loader beside the new one.
+    expect(container.querySelector('[data-slot="submitted-loader"]')).toBeNull()
+    expect(container.querySelectorAll('[data-state="loading"]')).toHaveLength(1)
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+    // The new turn takes the loader's place without sliding in.
+    const avatar = avatars(container)[0]!
+    const column = container.querySelector('.px-7.gap-5')!
+    const turn = [...column.children].find(child => child.contains(avatar)) as HTMLElement
+    expect(turn.style.transform).not.toMatch(/8px/)
+    expect(turn.style.opacity).not.toBe('0')
+  })
+
+  it('shows the wide submitted loader in the default layout', () => {
+    renderConversation({ status: 'submitted' })
+    expect(screen.getByRole('status')).toHaveAccessibleName('Thinking')
+    expect(screen.getByRole('status')).toHaveClass('h-8', 'w-auto')
+    expect(screen.getByRole('status').querySelector('svg')).toHaveAttribute('viewBox', `0 0 ${patchLoaderCurious.width} ${patchLoaderCurious.height}`)
+  })
+
+  it('keeps dots on the tool row', () => {
+    const msg = {
+      id: 'a3',
+      role: 'assistant',
+      parts: [{ type: 'tool-lookup', toolCallId: 't1', state: 'input-available', input: {} }],
+    } as UIMessage
+    const { container } = render(<AssistantMessage msg={msg} isLastMessage status="streaming" />)
+    expect(container.querySelectorAll('.animate-bounce')).toHaveLength(3)
+    expect(screen.queryByRole('status')).toBeNull()
   })
 
   it('sets inline code as plain mono text in compact', () => {

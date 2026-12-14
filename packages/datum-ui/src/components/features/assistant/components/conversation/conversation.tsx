@@ -7,10 +7,12 @@ import { assistantErrorMessage, isTextUIPart } from '@datum-cloud/datum-ui-assis
 import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
 import { cn } from '../../../../../utils/cn'
+import { PatchLoaderCurious } from '../../../patch'
 import { useTurnRail } from '../../hooks'
 import { PLAN_PART_TYPE } from '../../types'
 import { sanitizeUserHtml } from '../../utils'
-import { AssistantMessage, LoadingDots, UserMessage } from '../message'
+import { AssistantMessage, UserMessage } from '../message'
+import { AssistantAvatar } from '../message/assistant-avatar'
 import { ScrollToBottomButton } from './scroll-to-bottom-button'
 import { TurnRail } from './turn-rail'
 
@@ -104,10 +106,13 @@ export function Conversation({
               )
             }
 
+            // In compact, a turn that mounts streaming takes the submitted
+            // loader's place; it appears in place so its avatar does not slide.
+            const replacesSubmittedLoader = compact && isLastMessage && status === 'streaming'
             return (
               <motion.div
                 key={msg.id}
-                initial={{ opacity: 0, y: 8 }}
+                initial={replacesSubmittedLoader ? false : { opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ type: 'spring', stiffness: 500, damping: 30 }}
               >
@@ -146,20 +151,17 @@ export function Conversation({
             )}
           </AnimatePresence>
 
-          <AnimatePresence>
-            {status === 'submitted' && (
-              <motion.div
-                key="loading"
-                initial={{ opacity: 0, scale: 0.9 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.9 }}
-                transition={{ type: 'spring', stiffness: 500, damping: 30 }}
-                className={cn('flex justify-start', compact && 'pl-10')}
-              >
-                <LoadingDots />
-              </motion.div>
-            )}
-          </AnimatePresence>
+          {/*
+            Compact hands its loader to the new turn's avatar, so it leaves at
+            once: an exit animation would show two Patches for a moment.
+          */}
+          {compact
+            ? status === 'submitted' && <SubmittedLoader compact />
+            : (
+                <AnimatePresence>
+                  {status === 'submitted' && <SubmittedLoader key="loading" />}
+                </AnimatePresence>
+              )}
 
           <div ref={bottomRef} />
         </div>
@@ -182,6 +184,27 @@ export function Conversation({
         </div>
       </div>
     </div>
+  )
+}
+
+/** The wait between sending and the first streamed message. */
+function SubmittedLoader({ compact = false }: { compact?: boolean }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, scale: 0.9 }}
+      animate={{ opacity: 1, scale: 1 }}
+      // Compact has no exit (it renders outside AnimatePresence) and scales from
+      // the left edge so Patch appears in the avatar column, not sliding in.
+      {...(compact ? {} : { exit: { opacity: 0, scale: 0.9 } })}
+      transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+      data-slot="submitted-loader"
+      className={cn('flex justify-start', compact && 'origin-left')}
+    >
+      {/* Compact sits in the avatar column, like the streaming wait. */}
+      {compact
+        ? <AssistantAvatar streaming waiting />
+        : <PatchLoaderCurious label="Thinking" className="h-8 w-auto" />}
+    </motion.div>
   )
 }
 
