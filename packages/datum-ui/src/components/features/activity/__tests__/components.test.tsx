@@ -6,7 +6,7 @@ import type { ActivityFilters, Activity as ActivityRecord } from '../types'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Activity } from '../activity'
 import { ActivityApiError } from '../client/errors'
 import { createActivityFixtureClient, createActivityFixtures, nextLiveActivityFixture } from '../fixtures'
@@ -54,7 +54,18 @@ async function openValues(user: ReturnType<typeof userEvent.setup>, row: HTMLEle
   return screen.findByRole('listbox')
 }
 
+// Day headings and relative times follow the local calendar date, and most
+// fixtures here are built from Date.now(). Near midnight those fixtures fall
+// under Yesterday, which turns their times into clock times and splits a
+// thread across day sections. Pin only Date, so timers stay real for waitFor
+// and userEvent, to make the suite independent of the wall clock.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(2026, 5, 15, 12, 0, 0))
+})
+
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
