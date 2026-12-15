@@ -17,3 +17,6 @@ pre-commit:
     storybook-typecheck:
       glob: '*.{ts,tsx}'
       run: pnpm -F storybook typecheck
+    patch-art:
+      glob: 'packages/assistant-core/{assets/patch/**/*,scripts/gen-patch.mjs,scripts/lib/patch-*.mjs,src/patch.gen.ts}'
+      run: pnpm -F @datum-cloud/datum-ui-assistant-core gen:patch && git add packages/assistant-core/src/patch.gen.ts

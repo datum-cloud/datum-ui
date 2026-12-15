@@ -32,6 +32,8 @@
     "dev": "tsdown --config-loader native --watch",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
+    "gen:patch": "node scripts/gen-patch.mjs",
+    "check:patch": "node scripts/gen-patch.mjs --check",
     "test": "vitest run",
     "clean": "rm -rf dist .turbo node_modules"
   },

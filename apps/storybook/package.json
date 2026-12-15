@@ -17,6 +17,7 @@
     "@datum-cloud/datum-ui-tokens": "workspace:*",
     "date-fns": "^4.4.0",
     "lucide-react": "^1.31.0",
+    "motion": "^13.5.1",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "zod": "^4.6.7"

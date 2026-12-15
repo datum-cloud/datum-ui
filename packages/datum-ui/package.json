@@ -307,6 +307,11 @@
       "types": "./dist/components/features/error-content/index.d.ts",
       "default": "./dist/error-content/index.mjs"
     },
+    "./patch": {
+      "source": "./src/components/features/patch/index.ts",
+      "types": "./dist/components/features/patch/index.d.ts",
+      "default": "./dist/patch/index.mjs"
+    },
     "./form": {
       "source": "./src/components/features/form/index.ts",
       "types": "./dist/components/features/form/index.d.ts",
@@ -468,6 +473,7 @@
     "check:coverage-matrix": "node scripts/check-component-coverage.mjs",
     "gen:exports": "node scripts/gen-exports.mjs",
     "check:exports": "node scripts/gen-exports.mjs --check",
+    "check:patch-treeshake": "node scripts/check-patch-treeshake.mjs",
     "clean": "rm -rf dist .turbo node_modules coverage",
     "prepack": "node scripts/strip-workspace-deps.mjs --strip",
     "postpack": "node scripts/strip-workspace-deps.mjs --restore"

@@ -6,8 +6,8 @@ import { motion } from 'motion/react'
 import { cn } from '../../../../utils/cn'
 import { DURATION, EASE } from '../../../../utils/motion'
 import { Icon } from '../../../icons/icon-wrapper'
+import { PatchHelpful } from '../../patch'
 import { useAssistantConfig } from '../context'
-import { BrainGlyph } from './brain-glyph'
 
 interface EmptyStateProps {
   name?: string
@@ -36,7 +36,7 @@ export function EmptyState({ name, isReady, onSuggestion, compact = false, child
         transition={{ duration: 0.3, ease: EASE.out }}
         className={cn('mb-8 flex flex-col items-center text-center', compact && 'mb-6')}
       >
-        <BrainGlyph className={cn('mb-4 size-16', compact && 'mb-3 size-12')} />
+        <PatchHelpful className={cn('mb-4 h-16 w-auto', compact && 'mb-3 h-12')} />
         <h1
           className={cn(
             'text-foreground font-title text-3xl leading-[34px] font-normal tracking-[-1.2px]',

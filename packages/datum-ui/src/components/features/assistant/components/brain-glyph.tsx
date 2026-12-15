@@ -2,6 +2,8 @@
  * Decorative brain/sunburst glyph for the assistant empty-state greeting (per
  * Figma). Follows the Datum logo's theming: canyon-clay (#bf9595) in light,
  * aurora-moss (#e6f59f) in dark. Size is driven by the passed `className`.
+ *
+ * @deprecated Use `PatchHelpful` from `@datum-cloud/datum-ui/patch`.
  */
 export function BrainGlyph({ className }: { className?: string }) {
   return (

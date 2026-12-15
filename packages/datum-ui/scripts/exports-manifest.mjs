@@ -97,6 +97,7 @@ export const manifest = [
   { subpath: './dropzone', source: './src/components/features/dropzone/index.ts' },
   { subpath: './empty-content', source: './src/components/features/empty-content/index.ts' },
   { subpath: './error-content', source: './src/components/features/error-content/index.ts' },
+  { subpath: './patch', source: './src/components/features/patch/index.ts' },
   { subpath: './form', source: './src/components/features/form/index.ts' },
   { subpath: './form/adapters/conform', source: './src/components/features/form/adapters/conform/index.ts' },
   { subpath: './form/adapters/rhf', source: './src/components/features/form/adapters/rhf/index.ts' },

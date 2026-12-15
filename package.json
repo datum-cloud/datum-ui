@@ -8,6 +8,7 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "check:tokens": "turbo run check:tokens",
+    "check:patch": "turbo run check:patch",
     "clean": "turbo run clean && rm -rf node_modules",
     "clean:all": "turbo run clean && rm -rf node_modules .turbo && pnpm store prune",
     "fresh": "pnpm clean:all && pnpm install",

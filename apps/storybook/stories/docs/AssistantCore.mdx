@@ -97,6 +97,33 @@ for await (const event of transport.sendStreaming({ text, contextId, projectName
 }
 ```
 
+## Patch data
+
+The Patch character's art and motion live in one place:
+`packages/assistant-core/src/patch.gen.ts`. It is generated, so don't edit it.
+The generator reads the delivered SVGs in `packages/assistant-core/assets/patch/`
+(`poses/` for the poses, `loaders/` for the loaders and `motion.json`) and
+writes plain data plus pure helpers (`src/patch.ts`). The web components in
+`@datum-cloud/datum-ui/patch` and the native ones in
+`@datum-cloud/datum-ui-native` both render that one data source.
+
+```bash
+pnpm --filter @datum-cloud/datum-ui-assistant-core gen:patch    # regenerate
+pnpm --filter @datum-cloud/datum-ui-assistant-core check:patch  # fail if patch.gen.ts is stale
+```
+
+To add a pose:
+
+1. Drop the SVG into `packages/assistant-core/assets/patch/poses/`.
+2. Run `pnpm --filter @datum-cloud/datum-ui-assistant-core gen:patch`.
+3. Add the web component in `packages/datum-ui/src/components/features/patch/poses.tsx`.
+4. Add the native component in `packages/native/src/components/patch/poses.tsx`.
+
+The per-platform "every pose has a component" tests fail until steps 3 and 4
+are done. The `Features/Patch` stories show every pose and loader, and
+`SourceComparison` sets each loader beside the delivered SVG to check pivots
+and timing by eye.
+
 ## Playground
 
 The workspace stories are the interactive surface for the core's UI consumers.

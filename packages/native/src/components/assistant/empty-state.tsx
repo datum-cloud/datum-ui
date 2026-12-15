@@ -3,8 +3,8 @@ import type { StyleProp, ViewStyle } from 'react-native'
 import { StyleSheet, Text, View } from 'react-native'
 import Animated, { FadeInDown } from 'react-native-reanimated'
 import { useDatumTheme } from '../../theme/theme'
+import { PatchHelpful } from '../patch'
 import { useAssistantConfig } from './config'
-import { BrainGlyph } from './icons'
 import { AssistantSuggestions } from './suggestions'
 
 const styles = StyleSheet.create({
@@ -28,14 +28,14 @@ export interface AssistantEmptyStateProps {
   testID?: string
 }
 
-/** The new-chat screen: the brain glyph, a Canela greeting and the starter prompts. */
+/** The new-chat screen: the Helpful Patch, a Canela greeting and the starter prompts. */
 export function AssistantEmptyState({ name, onSuggestion, disabled, children, style, testID }: AssistantEmptyStateProps) {
   const t = useDatumTheme()
   const { greeting } = useAssistantConfig()
   return (
     <View testID={testID} style={[styles.root, style]}>
       <Animated.View entering={FadeInDown.duration(300)} style={styles.header}>
-        <BrainGlyph size={64} scheme={t.scheme} style={styles.glyph} />
+        <PatchHelpful size={64} style={styles.glyph} />
         <Text accessibilityRole="header" style={[styles.greeting, { color: t.colors.foreground, fontFamily: t.fonts.title }]}>
           {greeting(name)}
         </Text>

@@ -6,9 +6,11 @@
 import type { AlertProps as WebAlertProps } from '@datum-cloud/datum-ui/alert'
 import type { BadgeProps as WebBadgeProps } from '@datum-cloud/datum-ui/badge'
 import type { ButtonProps as WebButtonProps } from '@datum-cloud/datum-ui/button'
+import type { PatchLoaderProps as WebPatchLoaderProps } from '@datum-cloud/datum-ui/patch'
 import type { AlertProps } from '../src/components/alert'
 import type { BadgeProps } from '../src/components/badge'
 import type { ButtonProps } from '../src/components/button'
+import type { PatchLoaderProps } from '../src/components/patch'
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false
 type Expect<T extends true> = T
@@ -29,4 +31,8 @@ export type BadgeParity = [
 
 export type AlertParity = [
   Expect<Equal<Native<AlertProps, 'type'>, Web<WebAlertProps, 'variant'>>>,
+]
+
+export type PatchLoaderParity = [
+  Expect<Equal<Native<PatchLoaderProps, 'label'>, Web<WebPatchLoaderProps, 'label'>>>,
 ]

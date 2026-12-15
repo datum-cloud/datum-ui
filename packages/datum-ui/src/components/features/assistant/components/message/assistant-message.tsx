@@ -24,7 +24,7 @@ import {
   toolLabel,
 } from '@datum-cloud/datum-ui-assistant-core'
 import { code } from '@streamdown/code'
-import { Brain, Download } from 'lucide-react'
+import { Download } from 'lucide-react'
 import { createContext, Fragment, use } from 'react'
 import { Streamdown } from 'streamdown'
 import { useCopyToClipboard } from '../../../../../hooks/use-copy-to-clipboard'
@@ -33,11 +33,15 @@ import { Badge } from '../../../../base/badge'
 import { Tooltip } from '../../../../base/tooltip'
 import { Icon } from '../../../../icons/icon-wrapper'
 import { CopyStateIcon } from '../../../_shared'
+import { PatchLoaderCurious } from '../../../patch'
 import { useAssistantConfig } from '../../context'
 import { CHOICES_PART_TYPE, PLAN_PART_TYPE, turnStatusOf } from '../../types'
+import { AssistantAvatar } from './assistant-avatar'
+import { FIRST_LINE_CLASSES } from './avatar-layout'
 import { AssistantChoiceChips } from './choice-chips'
 import { LoadingDots } from './loading-dots'
 import { AssistantPlanCard } from './plan-card'
+import { ShimmerText } from './shimmer-text'
 import { ThinkingBlock } from './thinking-block'
 import 'streamdown/styles.css'
 
@@ -98,7 +102,9 @@ const STREAMDOWN_BASE_CLASSES
  * anywhere instead of breaking the line around a bordered pill).
  */
 const COMPACT_MARKDOWN_CLASSES = cn(
-  'space-y-2 leading-relaxed',
+  'space-y-2',
+  // The avatar slot is one of these lines tall; keep the two in step.
+  FIRST_LINE_CLASSES,
   '[&_li]:py-0.5',
   '[&_:is(h1,h2,h3,h4,h5,h6)]:mt-3 [&_:is(h1,h2,h3,h4,h5,h6)]:mb-1',
   '[&_:is(h1,h2,h3,h4,h5,h6)]:text-sm [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold',
@@ -230,18 +236,24 @@ export function AssistantMessage({
         return null
       })}
 
-      {showInitialLoading && (
+      {/* Compact shows the wait in the avatar column instead. */}
+      {showInitialLoading && !compact && (
         <div className="py-1">
-          <LoadingDots />
+          <PatchLoaderCurious label="Thinking" className="h-8 w-auto" />
         </div>
       )}
 
       {showToolIndicator && activeToolPart && (
         <div className="text-muted-foreground flex items-center gap-1.5 py-1 text-xs">
-          <span className="bg-muted-foreground/50 h-1.5 w-1.5 animate-bounce rounded-full [animation-delay:-0.3s]" />
-          <span className="bg-muted-foreground/50 h-1.5 w-1.5 animate-bounce rounded-full [animation-delay:-0.15s]" />
-          <span className="bg-muted-foreground/50 h-1.5 w-1.5 animate-bounce rounded-full" />
-          <span>{toolLabel(activeToolPart, toolLabels)}</span>
+          {/* Compact's avatar already animates, so the label shimmers instead of dots. */}
+          {compact
+            ? <ShimmerText>{toolLabel(activeToolPart, toolLabels)}</ShimmerText>
+            : (
+                <>
+                  <LoadingDots />
+                  <span>{toolLabel(activeToolPart, toolLabels)}</span>
+                </>
+              )}
         </div>
       )}
 
@@ -257,10 +269,11 @@ export function AssistantMessage({
     return <div className="text-foreground w-full text-sm">{body}</div>
 
   return (
-    <div className="text-foreground flex w-full gap-3 text-sm" data-density="compact">
-      <AssistantAvatar />
-      {/* pt-1 centres the first line (20px) on the 28px avatar. */}
-      <div className="min-w-0 flex-1 pt-1">{body}</div>
+    // The avatar slot is the first line's height at the row's top, so Patch
+    // centres on the first line of text.
+    <div className="text-foreground flex w-full items-start gap-3 text-sm" data-density="compact">
+      <AssistantAvatar streaming={isStreaming} waiting={isStreaming && !hasText} />
+      <div className="min-w-0 flex-1">{body}</div>
     </div>
   )
 }
@@ -278,19 +291,6 @@ function TurnStatusMarker({ status }: { status: Exclude<AssistantTurnStatus, 'co
         {interrupted ? 'Stopped' : 'Didn’t finish'}
       </Badge>
     </div>
-  )
-}
-
-/** The assistant's mark beside each compact turn. Decorative: the turn itself carries the content. */
-function AssistantAvatar() {
-  return (
-    <span
-      aria-hidden="true"
-      data-slot="assistant-avatar"
-      className="bg-btn-primary flex size-7 shrink-0 items-center justify-center rounded-full text-white"
-    >
-      <Icon icon={Brain} className="size-3.5" />
-    </span>
   )
 }
 
