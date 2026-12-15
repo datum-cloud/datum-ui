@@ -54,16 +54,15 @@ async function openValues(user: ReturnType<typeof userEvent.setup>, row: HTMLEle
   return screen.findByRole('listbox')
 }
 
-const NOW = new Date('2026-11-12T12:00:00Z')
-
+// Rows are dated "N minutes ago" and the feed groups them by day, so a run just
+// after midnight would split them. Only Date is faked; timers stay real.
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['Date'] })
-  vi.setSystemTime(NOW)
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 0, 15, 12) })
 })
 
 afterEach(() => {
-  vi.restoreAllMocks()
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 describe('activity feed', () => {
