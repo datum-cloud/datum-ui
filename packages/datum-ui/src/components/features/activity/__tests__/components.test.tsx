@@ -6,7 +6,7 @@ import type { ActivityFilters, Activity as ActivityRecord } from '../types'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Activity } from '../activity'
 import { ActivityApiError } from '../client/errors'
 import { createActivityFixtureClient, createActivityFixtures, nextLiveActivityFixture } from '../fixtures'
@@ -54,8 +54,16 @@ async function openValues(user: ReturnType<typeof userEvent.setup>, row: HTMLEle
   return screen.findByRole('listbox')
 }
 
+const NOW = new Date('2026-11-12T12:00:00Z')
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(NOW)
+})
+
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.useRealTimers()
 })
 
 describe('activity feed', () => {
