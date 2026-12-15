@@ -6,7 +6,7 @@ import type { ActivityFilters, Activity as ActivityRecord } from '../types'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Activity } from '../activity'
 import { ActivityApiError } from '../client/errors'
 import { createActivityFixtureClient, createActivityFixtures, nextLiveActivityFixture } from '../fixtures'
@@ -54,7 +54,14 @@ async function openValues(user: ReturnType<typeof userEvent.setup>, row: HTMLEle
   return screen.findByRole('listbox')
 }
 
+// Rows are dated "N minutes ago" and the feed groups them by day, so a run just
+// after midnight would split them. Only Date is faked; timers stay real.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 0, 15, 12) })
+})
+
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
