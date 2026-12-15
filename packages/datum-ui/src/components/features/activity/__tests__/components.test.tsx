@@ -54,14 +54,10 @@ async function openValues(user: ReturnType<typeof userEvent.setup>, row: HTMLEle
   return screen.findByRole('listbox')
 }
 
-// Day headings and relative times follow the local calendar date, and most
-// fixtures here are built from Date.now(). Near midnight those fixtures fall
-// under Yesterday, which turns their times into clock times and splits a
-// thread across day sections. Pin only Date, so timers stay real for waitFor
-// and userEvent, to make the suite independent of the wall clock.
+// Rows are dated "N minutes ago" and the feed groups them by day, so a run just
+// after midnight would split them. Only Date is faked; timers stay real.
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['Date'] })
-  vi.setSystemTime(new Date(2026, 5, 15, 12, 0, 0))
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 0, 15, 12) })
 })
 
 afterEach(() => {
