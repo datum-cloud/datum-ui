@@ -177,4 +177,17 @@ describe('button', () => {
     render(<Button block>Block</Button>)
     expect(screen.getByRole('button')).toHaveClass('w-full')
   })
+
+  it('accepts a callback ref as well as a ref object', () => {
+    const callbackRef = vi.fn()
+    const objectRef = { current: null as HTMLButtonElement | null }
+    render(
+      <>
+        <Button ref={callbackRef}>Callback</Button>
+        <Button ref={objectRef}>Object</Button>
+      </>,
+    )
+    expect(callbackRef).toHaveBeenCalledWith(screen.getByRole('button', { name: 'Callback' }))
+    expect(objectRef.current).toBe(screen.getByRole('button', { name: 'Object' }))
+  })
 })

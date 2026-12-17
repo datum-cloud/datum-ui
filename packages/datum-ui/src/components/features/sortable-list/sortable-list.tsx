@@ -15,8 +15,9 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable'
 import { GripVertical } from 'lucide-react'
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 import { cn } from '../../../utils/cn'
+import { Button } from '../../base/button'
 import { dropMove } from './lib/reorder'
 
 export interface SortableItemState {
@@ -76,21 +77,21 @@ function SortableRow({ id, label, index, disabled, className, children }: Sortab
   }
 
   const handle = (
-    <button
-      type="button"
+    <Button
       ref={setActivatorNodeRef}
+      type="quaternary"
+      theme="borderless"
+      size="icon"
       aria-label={`Drag ${label}`}
       disabled={disabled}
       className={cn(
-        'text-muted-foreground hover:text-foreground hover:bg-muted inline-flex size-7 shrink-0 touch-none items-center justify-center rounded transition-colors',
-        'focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none',
-        disabled ? 'cursor-not-allowed opacity-50' : 'cursor-grab active:cursor-grabbing',
+        'size-7 touch-none',
+        disabled ? 'cursor-not-allowed' : 'cursor-grab active:cursor-grabbing',
       )}
+      icon={<GripVertical className="size-4" aria-hidden />}
       {...attributes}
       {...listeners}
-    >
-      <GripVertical className="size-4" aria-hidden />
-    </button>
+    />
   )
 
   return (
@@ -133,6 +134,8 @@ export function SortableList<T>({
   )
   const ids = useMemo(() => items.map(getId), [items, getId])
 
+  // Where the dragged item was last announced, so a move is said once.
+  const lastOverIdRef = useRef<UniqueIdentifier | null>(null)
   const announcements = useMemo<Announcements>(() => {
     const labelOf = (id: UniqueIdentifier) => {
       const index = ids.indexOf(id)
@@ -140,9 +143,18 @@ export function SortableList<T>({
     }
     const positionOf = (id: UniqueIdentifier) => `position ${ids.indexOf(id) + 1} of ${ids.length}`
     return {
-      onDragStart: ({ active }) => `Picked up ${labelOf(active.id)}, ${positionOf(active.id)}.`,
-      onDragOver: ({ active, over }) =>
-        over ? `${labelOf(active.id)} moved to ${positionOf(over.id)}.` : undefined,
+      onDragStart: ({ active }) => {
+        lastOverIdRef.current = active.id
+        return `Picked up ${labelOf(active.id)}, ${positionOf(active.id)}.`
+      },
+      // dnd-kit reports the item over its own place right after the pick-up:
+      // only a real change of place is news, or it talks over "Picked up".
+      onDragOver: ({ active, over }) => {
+        if (!over || over.id === lastOverIdRef.current)
+          return undefined
+        lastOverIdRef.current = over.id
+        return `${labelOf(active.id)} moved to ${positionOf(over.id)}.`
+      },
       onDragEnd: ({ active, over }) =>
         over
           ? `${labelOf(active.id)} dropped at ${positionOf(over.id)}.`
