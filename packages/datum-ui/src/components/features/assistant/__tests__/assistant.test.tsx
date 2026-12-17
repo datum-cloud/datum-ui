@@ -14,6 +14,7 @@ import { Conversation } from '../components/conversation'
 import { EmptyState } from '../components/empty-state'
 import { AssistantChoiceChips, AssistantMessage, AssistantPlanCard, UserMessage } from '../components/message'
 import { AVATAR_BODY_PX } from '../components/message/avatar-layout'
+import { ThinkingBlock } from '../components/message/thinking-block'
 import { HistoryPanel } from '../components/sidebar'
 import { AssistantConfigProvider, defaultRenderLink } from '../context'
 import { CHOICES_PART_TYPE, PLAN_PART_TYPE } from '../types'
@@ -1191,5 +1192,23 @@ describe('plan card follow-ups', () => {
     const approve = screen.getAllByRole('button', { name: 'Approve and create' })
     expect(approve[0]).toBeDisabled()
     expect(approve[1]).toBeEnabled()
+  })
+})
+
+describe('thinking block', () => {
+  it('marks the row with Patch, not a brain icon', () => {
+    const { container } = render(<ThinkingBlock text="Considering the ALBs" />)
+    const button = screen.getByRole('button')
+    const { x, y, width, height } = patchCurious.bounds
+    const mark = button.querySelector(`svg[viewBox="${x} ${y} ${width} ${height}"]`)
+    expect(mark).toBeInTheDocument()
+    expect(mark).toHaveAttribute('aria-hidden', 'true')
+    expect(container.querySelector('.lucide-brain')).toBeNull()
+  })
+
+  it('pulses the mark while streaming', () => {
+    render(<ThinkingBlock text="" isStreaming />)
+    const mark = screen.getByRole('button').querySelector('svg')
+    expect(mark).toHaveClass('animate-pulse')
   })
 })

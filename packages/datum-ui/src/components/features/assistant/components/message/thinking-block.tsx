@@ -5,11 +5,22 @@
  * Date.now() during render is acceptable here because the component re-renders
  * driven by the parent's `isStreaming` prop, not by Date itself.
  */
-import { thinkingLabel } from '@datum-cloud/datum-ui-assistant-core'
-import { Brain, ChevronDown } from 'lucide-react'
+import type { CSSProperties } from 'react'
+import { patchCurious, thinkingLabel } from '@datum-cloud/datum-ui-assistant-core'
+import { ChevronDown } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { cn } from '../../../../../utils/cn'
 import { Icon } from '../../../../icons/icon-wrapper'
+import { PatchSvg } from '../../../patch/patch-svg'
+
+/** Height of Patch's mark in the row, matching the 14px chevron. */
+const MARK_PX = 14
+
+/** Cropped to the figure, so the mark's width follows the art's aspect ratio. */
+const MARK_STYLE: CSSProperties = {
+  height: MARK_PX,
+  width: (MARK_PX * patchCurious.bounds.width) / patchCurious.bounds.height,
+}
 
 export function ThinkingBlock({
   text,
@@ -42,7 +53,12 @@ export function ThinkingBlock({
           isStreaming && 'cursor-default',
         )}
       >
-        <Icon icon={Brain} className={cn('size-3.5 shrink-0', isStreaming && 'animate-pulse')} />
+        <PatchSvg
+          art={patchCurious}
+          cropToBounds
+          className={cn('shrink-0', isStreaming && 'animate-pulse')}
+          style={MARK_STYLE}
+        />
         <span>{label}</span>
         {!isStreaming && (
           <Icon

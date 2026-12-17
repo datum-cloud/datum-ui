@@ -3,6 +3,7 @@ import { withAlpha } from '@datum-cloud/datum-ui-tokens'
 import { useRef, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { useDatumTheme } from '../../theme/theme'
+import { PatchCurious } from '../patch'
 import { AssistantIcon } from './icons'
 
 const styles = StyleSheet.create({
@@ -49,7 +50,7 @@ export function ThinkingBlock({ text, isStreaming = false, testID }: ThinkingBlo
         hitSlop={8}
         style={styles.header}
       >
-        <AssistantIcon name="brain" size={14} color={muted} />
+        <PatchCurious size={20} />
         <Text style={[styles.label, { color: muted, fontFamily: t.fonts.sans.regular }]}>{label}</Text>
         {!isStreaming && (
           <AssistantIcon name="chevron-down" size={14} color={muted} style={open ? styles.flipped : undefined} />
