@@ -404,6 +404,11 @@
       "types": "./dist/components/features/stepper/index.d.ts",
       "default": "./dist/stepper/index.mjs"
     },
+    "./sortable-list": {
+      "source": "./src/components/features/sortable-list/index.ts",
+      "types": "./dist/components/features/sortable-list/index.d.ts",
+      "default": "./dist/sortable-list/index.mjs"
+    },
     "./tag-input": {
       "source": "./src/components/features/tag-input/index.ts",
       "types": "./dist/components/features/tag-input/index.d.ts",
