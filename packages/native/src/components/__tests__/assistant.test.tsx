@@ -1,5 +1,5 @@
 import type { UIMessage } from '@datum-cloud/datum-ui-assistant-core'
-import { patchHelpful, patchLoaderCurious } from '@datum-cloud/datum-ui-assistant-core'
+import { patchCurious, patchHelpful, patchLoaderCurious } from '@datum-cloud/datum-ui-assistant-core'
 import { colors } from '@datum-cloud/datum-ui-tokens'
 import { act, fireEvent, screen } from '@testing-library/react-native'
 import { Image } from 'react-native'
@@ -239,8 +239,10 @@ describe.each(SCHEMES)('assistant (%s)', (scheme) => {
   })
 
   it('thinking block shows its label and expands to the reasoning', async () => {
-    await renderIn(scheme, <ThinkingBlock text="Considering the ALBs" />)
+    await renderIn(scheme, <ThinkingBlock text="Considering the ALBs" testID="thinking" />)
     expect(screen.getByText('Thought')).toBeOnTheScreen()
+    // Patch marks the row; the brain glyph is gone.
+    expect(hostNodes(subtree('thinking')).some(n => n.props.vbWidth === patchCurious.width)).toBe(true)
     await fireEvent.press(screen.getByRole('button'))
     expect(screen.getByText('Considering the ALBs')).toBeOnTheScreen()
   })

@@ -3,7 +3,7 @@
 import type { UIMessage } from 'ai'
 import type { RefObject } from 'react'
 import type { AssistantChoiceOption, ConversationDensity } from '../../types'
-import { assistantErrorMessage, isTextUIPart } from '@datum-cloud/datum-ui-assistant-core'
+import { assistantErrorMessage, isTextUIPart, patchError } from '@datum-cloud/datum-ui-assistant-core'
 import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
 import { cn } from '../../../../../utils/cn'
@@ -13,6 +13,7 @@ import { PLAN_PART_TYPE } from '../../types'
 import { sanitizeUserHtml } from '../../utils'
 import { AssistantMessage, UserMessage } from '../message'
 import { AssistantAvatar } from '../message/assistant-avatar'
+import { PatchMark } from '../patch-mark'
 import { ScrollToBottomButton } from './scroll-to-bottom-button'
 import { TurnRail } from './turn-rail'
 
@@ -142,10 +143,11 @@ export function Conversation({
                 transition={{ type: 'spring', stiffness: 500, damping: 30 }}
                 // Compact indents past the avatar to sit in the text column.
                 className={cn(
-                  'text-destructive bg-destructive/10 w-fit rounded-lg px-3 py-2 text-sm',
+                  'text-destructive bg-destructive/10 flex w-fit items-center gap-2.5 rounded-lg px-3 py-2 text-sm',
                   compact && 'ml-10',
                 )}
               >
+                <PatchMark art={patchError} heightPx={28} className="shrink-0" />
                 {assistantErrorMessage(error)}
               </motion.div>
             )}

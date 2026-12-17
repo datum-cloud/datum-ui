@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react'
 import type { ChatSummary } from '../../types'
-import { chatFileName, chatToMarkdown } from '@datum-cloud/datum-ui-assistant-core'
+import { chatFileName, chatToMarkdown, patchSleeping } from '@datum-cloud/datum-ui-assistant-core'
 import { Archive, ArchiveRestore, Download, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { cn } from '../../../../../utils/cn'
@@ -11,6 +11,7 @@ import { Dialog } from '../../../../base/dialog'
 import { Tooltip } from '../../../../base/tooltip'
 import { Icon } from '../../../../icons/icon-wrapper'
 import { formatRelativeTime } from '../../utils'
+import { PatchMark } from '../patch-mark'
 
 function downloadChat(chat: ChatSummary) {
   const blob = new Blob([chatToMarkdown(chat)], { type: 'text/markdown' })
@@ -123,9 +124,14 @@ export function HistoryPanel({
       <div className="flex flex-1 flex-col gap-0.5 overflow-y-auto p-2">
         {filtered.length === 0
           ? (
-              <p className="text-muted-foreground/60 px-2 py-1 text-xs">
-                {emptyText}
-              </p>
+              query
+                ? <p className="text-muted-foreground/60 px-2 py-1 text-xs">{emptyText}</p>
+                : (
+                    <div className="flex flex-col items-center gap-2 px-2 py-6">
+                      <PatchMark art={patchSleeping} heightPx={40} />
+                      <p className="text-muted-foreground/60 text-xs">{emptyText}</p>
+                    </div>
+                  )
             )
           : (
               filtered.map(chat => (

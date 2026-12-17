@@ -2,7 +2,7 @@
 import type { UIMessage } from 'ai'
 import type { AssistantWorkspaceProps } from '../components/assistant-workspace'
 import type { HistoryPanelProps } from '../components/sidebar'
-import { patchCurious, patchLoaderCurious } from '@datum-cloud/datum-ui-assistant-core'
+import { patchCurious, patchError, patchLoaderCurious, patchSleeping } from '@datum-cloud/datum-ui-assistant-core'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { getToolName } from 'ai'
 import { MotionConfig } from 'motion/react'
@@ -14,6 +14,7 @@ import { Conversation } from '../components/conversation'
 import { EmptyState } from '../components/empty-state'
 import { AssistantChoiceChips, AssistantMessage, AssistantPlanCard, UserMessage } from '../components/message'
 import { AVATAR_BODY_PX } from '../components/message/avatar-layout'
+import { ThinkingBlock } from '../components/message/thinking-block'
 import { HistoryPanel } from '../components/sidebar'
 import { AssistantConfigProvider, defaultRenderLink } from '../context'
 import { CHOICES_PART_TYPE, PLAN_PART_TYPE } from '../types'
@@ -358,6 +359,16 @@ describe('historyPanel archive support', () => {
     renderPanel({ chatList: [chats[0]!] })
     fireEvent.click(screen.getByRole('button', { name: 'Archived' }))
     expect(screen.getByText('No archived chats')).toBeInTheDocument()
+  })
+
+  it('shows Sleeping Patch when there are no chats, but not when a search finds none', () => {
+    const { x, y, width, height } = patchSleeping.bounds
+    const markSelector = `svg[viewBox="${x} ${y} ${width} ${height}"]`
+    renderPanel({ chatList: [] })
+    expect(screen.getByText('No saved chats').parentElement?.querySelector(markSelector)).toBeInTheDocument()
+
+    fireEvent.change(screen.getByPlaceholderText('Search chats…'), { target: { value: 'billing' } })
+    expect(screen.getByText('No matching chats').parentElement?.querySelector(markSelector)).toBeNull()
   })
 })
 
@@ -903,6 +914,15 @@ describe('conversation density', () => {
     expect(document.querySelector('[data-turn-id="u1"]')).not.toBeNull()
   })
 
+  it('shows Error Patch beside the error message', () => {
+    renderConversation({ error: new Error('boom') })
+    const box = screen.getByText(/boom|went wrong/i)
+    const { x, y, width, height } = patchError.bounds
+    const mark = box.querySelector(`svg[viewBox="${x} ${y} ${width} ${height}"]`)
+    expect(mark).toBeInTheDocument()
+    expect(mark).toHaveAttribute('aria-hidden', 'true')
+  })
+
   it('leaves UserMessage unchanged by default', () => {
     render(<UserMessage html="<p>hi</p>" />)
     expect(screen.getByText('hi').closest('.rounded-2xl')).toHaveClass('px-4', 'py-2.5', 'text-sm', 'bg-border', 'rounded-br-sm')
@@ -1191,5 +1211,23 @@ describe('plan card follow-ups', () => {
     const approve = screen.getAllByRole('button', { name: 'Approve and create' })
     expect(approve[0]).toBeDisabled()
     expect(approve[1]).toBeEnabled()
+  })
+})
+
+describe('thinking block', () => {
+  it('marks the row with Patch, not a brain icon', () => {
+    const { container } = render(<ThinkingBlock text="Considering the ALBs" />)
+    const button = screen.getByRole('button')
+    const { x, y, width, height } = patchCurious.bounds
+    const mark = button.querySelector(`svg[viewBox="${x} ${y} ${width} ${height}"]`)
+    expect(mark).toBeInTheDocument()
+    expect(mark).toHaveAttribute('aria-hidden', 'true')
+    expect(container.querySelector('.lucide-brain')).toBeNull()
+  })
+
+  it('pulses the mark while streaming', () => {
+    render(<ThinkingBlock text="" isStreaming />)
+    const mark = screen.getByRole('button').querySelector('svg')
+    expect(mark).toHaveClass('animate-pulse')
   })
 })
