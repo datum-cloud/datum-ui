@@ -1,5 +1,12 @@
 # @datum-cloud/datum-ui
 
+## 3.18.1
+
+### Patch Changes
+
+- fa6a8b5: The assistant's error message now shows Error Patch beside the text, and the empty chat history shows Sleeping Patch above "No saved chats" (and "No archived chats"). A search with no matches stays text-only.
+- 958e6ef: The "Thought for Ns" row in the assistant now shows Curious Patch instead of the brain icon, on web and native. On web the mark still pulses while the reasoning streams.
+
 ## 3.18.0
 
 ### Minor Changes
