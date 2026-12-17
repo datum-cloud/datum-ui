@@ -116,6 +116,7 @@ export const manifest = [
   { subpath: './logo', source: './src/components/features/logo/index.ts' },
   { subpath: './logo/themed', source: './src/components/features/logo/themed/index.ts' },
   { subpath: './stepper', source: './src/components/features/stepper/index.ts' },
+  { subpath: './sortable-list', source: './src/components/features/sortable-list/index.ts' },
   { subpath: './tag-input', source: './src/components/features/tag-input/index.ts' },
   { subpath: './task-queue', source: './src/components/features/task-queue/index.ts' },
   { subpath: './toast', source: './src/components/features/toast/index.ts' },

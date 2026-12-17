@@ -281,7 +281,7 @@ function Button({
   htmlType = 'button',
   children,
   ...props
-}: ButtonProps & { ref?: React.RefObject<HTMLButtonElement | null> }) {
+}: ButtonProps & { ref?: React.Ref<HTMLButtonElement> }) {
   const isDisabled = disabled || loading
 
   // Auto-detect icon-only buttons and adjust to square
