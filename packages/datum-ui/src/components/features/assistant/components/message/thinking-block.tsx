@@ -5,22 +5,15 @@
  * Date.now() during render is acceptable here because the component re-renders
  * driven by the parent's `isStreaming` prop, not by Date itself.
  */
-import type { CSSProperties } from 'react'
 import { patchCurious, thinkingLabel } from '@datum-cloud/datum-ui-assistant-core'
 import { ChevronDown } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { cn } from '../../../../../utils/cn'
 import { Icon } from '../../../../icons/icon-wrapper'
-import { PatchSvg } from '../../../patch/patch-svg'
+import { PatchMark } from '../patch-mark'
 
 /** Height of Patch's mark in the row, matching the 14px chevron. */
 const MARK_PX = 14
-
-/** Cropped to the figure, so the mark's width follows the art's aspect ratio. */
-const MARK_STYLE: CSSProperties = {
-  height: MARK_PX,
-  width: (MARK_PX * patchCurious.bounds.width) / patchCurious.bounds.height,
-}
 
 export function ThinkingBlock({
   text,
@@ -53,11 +46,10 @@ export function ThinkingBlock({
           isStreaming && 'cursor-default',
         )}
       >
-        <PatchSvg
+        <PatchMark
           art={patchCurious}
-          cropToBounds
+          heightPx={MARK_PX}
           className={cn('shrink-0', isStreaming && 'animate-pulse')}
-          style={MARK_STYLE}
         />
         <span>{label}</span>
         {!isStreaming && (
