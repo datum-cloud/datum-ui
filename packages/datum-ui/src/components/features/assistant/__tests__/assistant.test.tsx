@@ -2,7 +2,7 @@
 import type { UIMessage } from 'ai'
 import type { AssistantWorkspaceProps } from '../components/assistant-workspace'
 import type { HistoryPanelProps } from '../components/sidebar'
-import { patchCurious, patchLoaderCurious } from '@datum-cloud/datum-ui-assistant-core'
+import { patchCurious, patchError, patchLoaderCurious, patchSleeping } from '@datum-cloud/datum-ui-assistant-core'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { getToolName } from 'ai'
 import { MotionConfig } from 'motion/react'
@@ -359,6 +359,16 @@ describe('historyPanel archive support', () => {
     renderPanel({ chatList: [chats[0]!] })
     fireEvent.click(screen.getByRole('button', { name: 'Archived' }))
     expect(screen.getByText('No archived chats')).toBeInTheDocument()
+  })
+
+  it('shows Sleeping Patch when there are no chats, but not when a search finds none', () => {
+    const { x, y, width, height } = patchSleeping.bounds
+    const markSelector = `svg[viewBox="${x} ${y} ${width} ${height}"]`
+    renderPanel({ chatList: [] })
+    expect(screen.getByText('No saved chats').parentElement?.querySelector(markSelector)).toBeInTheDocument()
+
+    fireEvent.change(screen.getByPlaceholderText('Search chats…'), { target: { value: 'billing' } })
+    expect(screen.getByText('No matching chats').parentElement?.querySelector(markSelector)).toBeNull()
   })
 })
 
@@ -902,6 +912,15 @@ describe('conversation density', () => {
     renderConversation({ density: 'compact', error: new Error('boom') })
     expect(screen.getByText(/boom|went wrong/i)).toHaveClass('ml-10')
     expect(document.querySelector('[data-turn-id="u1"]')).not.toBeNull()
+  })
+
+  it('shows Error Patch beside the error message', () => {
+    renderConversation({ error: new Error('boom') })
+    const box = screen.getByText(/boom|went wrong/i)
+    const { x, y, width, height } = patchError.bounds
+    const mark = box.querySelector(`svg[viewBox="${x} ${y} ${width} ${height}"]`)
+    expect(mark).toBeInTheDocument()
+    expect(mark).toHaveAttribute('aria-hidden', 'true')
   })
 
   it('leaves UserMessage unchanged by default', () => {
