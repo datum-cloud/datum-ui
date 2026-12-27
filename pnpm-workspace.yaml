@@ -89,6 +89,7 @@ allowBuilds:
 # Keep entries scoped (`pkg@range: version`), never blanket (`pkg: range`): a
 # blanket pin silently caps future majors that legitimately need a newer line.
 overrides:
+  "parse5@>=7.0.0 <8.1.1": "8.1.1"
   # Two undici copies, two separate advisory lines, both needing an entry.
   #   7.x <- ai-sdk (@ai-sdk/provider-utils -> ai), dev tree only.
   #   8.x <- jsdom 30, which is reached BOTH by the jsdom devDependency and by
