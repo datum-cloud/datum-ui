@@ -182,4 +182,4 @@ overrides:
   # GHSA MODERATE (fixed 7.1.6). Dev tree only: eslint-plugin-vue.
   "postcss-selector-parser@>=7.0.0 <7.1.6": "7.1.8"
   "minimatch@^10": "11.0.25"
-  "glob@^13": "14.0.6"
+  "glob@^13": "15.0.5"
